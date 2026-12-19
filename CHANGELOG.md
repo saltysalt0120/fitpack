@@ -18,4 +18,4 @@ FitPack was built in one day by testing it on real files and handing it to real 
 | 0.7.3 | One paper became two .txt files, using up upload slots; the output folder was messy | Working text was split every 50 pages and sat next to the result | One file per document; working files moved to `details/` |
 | 0.8 | Hypotheses reported "not found"; figures were lost; table text came out as `M i s s i o n`; page-number noise; results hard to find; originals copied every run | Hypotheses sat inside subsections; a text file can't hold figures; PDF extraction quirks; copying originals by default | Notes which sections hold the hypotheses (and keeps those lines); figure pages go into the PDF as images; spaced letters joined; page markers shortened to `[p. N]`; Download button and output-folder line; originals no longer copied (`--keep-originals` to opt in) |
 
-**What we learned:** 11 of these 13 came from people using it on their own files. Testing on one real pile of files beat imagining ten scenarios.
+**What we learned:** 10 of these 13 came from people using it on their own files. Testing on one real pile of files beat imagining ten scenarios.
