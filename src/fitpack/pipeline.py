@@ -167,10 +167,10 @@ def process(source: Path, out_root: Path, keep_metadata: bool = False,
                     "\n".join(t.read_text(encoding="utf-8") for t in texts))
                 if sections:
                     _keep_sections(entry, set(sections))
-            if entry.status == "ok" and entry.figure_pages:
-                _add_figures(entry, folder)
             if keep_originals:
                 _keep_original(entry, path, folder)
+
+        _add_figures_fairly(entries, folder)
 
         sheets = images.contact_sheets(
             [(e.number, Path(e.name).name if len(imgs) == 1 else f"{Path(e.name).name} p{i + 1}", p)
@@ -261,20 +261,40 @@ def _keep_sections(entry: Entry, keep: set[str]) -> None:
 _PAGE_MARK = re.compile(r"^--- page (\d+) of \d+ ---$", re.M)
 
 
-def _add_figures(entry: Entry, folder: Path) -> None:
-    """Text PDFs: pages with charts or pictures are added as images, so figures are not lost.
-    Only pages whose text was kept (after choosing sections) are added."""
+def _figure_candidates(entry: Entry) -> list[int]:
     texts = [o for o in entry.outputs if o.suffix == ".txt"]
     kept = {int(m) for t in texts for m in _PAGE_MARK.findall(t.read_text(encoding="utf-8"))}
-    pages = [p for p in entry.figure_pages if p in kept][: limits.FIGURE_PAGES_MAX]
-    if not pages:
-        return
-    base = f"{entry.number:04d}_{safe_name(Path(entry.name).stem)}"
-    imgs = documents.render_page_list(entry.source_path, folder / "details" / "images", base, pages,
-                                      limits.PDF_RENDER_MAX_EDGE)
-    if imgs:
-        entry.outputs += imgs
-        entry.detail += f"; {len(imgs)} page(s) with figures or tables added as images"
+    return [p for p in entry.figure_pages if p in kept][: limits.FIGURE_PAGES_MAX]
+
+
+def _add_figures_fairly(entries: list, folder: Path) -> None:
+    """Text PDFs: pages with charts or pictures are added as images, so figures are not lost.
+    Only pages whose text was kept (after choosing sections) count. The whole batch shares one
+    budget so the figures fit in a single PDF; it is spread evenly, one page per file per round."""
+    image_pages = sum(len([o for o in e.outputs if o.suffix in (".jpg", ".png")])
+                      for e in entries if e.kind in ("image", "pdf-scan") and e.status == "ok")
+    budget = max(0, limits.FIGURE_PAGES_BATCH - image_pages)
+    wanted = {e.number: _figure_candidates(e) for e in entries if e.status == "ok" and e.figure_pages}
+    chosen = {n: [] for n in wanted}
+    rnd = 0
+    while budget > 0 and any(len(v) > rnd for v in wanted.values()):
+        for n, pages in wanted.items():
+            if budget > 0 and len(pages) > rnd:
+                chosen[n].append(pages[rnd]); budget -= 1
+        rnd += 1
+    for e in entries:
+        if e.number not in wanted:
+            continue
+        pages, left = sorted(chosen[e.number]), len(wanted[e.number]) - len(chosen[e.number])
+        if pages:
+            base = f"{e.number:04d}_{safe_name(Path(e.name).stem)}"
+            imgs = documents.render_page_list(e.source_path, folder / "details" / "images", base, pages,
+                                              limits.FIGURE_RENDER_MAX_EDGE)
+            if imgs:
+                e.outputs += imgs
+                e.detail += f"; {len(imgs)} page(s) with figures or tables added as images (pages {', '.join(map(str, pages))})"
+        if left:
+            e.detail += f"; {left} more figure page(s) left out to keep everything in one PDF (pick fewer files or sections to include them)"
 
 
 def _keep_original(entry: Entry, path: Path, folder: Path) -> None:

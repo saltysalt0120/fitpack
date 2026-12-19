@@ -379,3 +379,31 @@ def test_figure_pages_of_text_pdf_are_added(tmp_path):
     assert names == [".md", ".pdf"]
     md = next(p for p in batch.bundles if p.suffix == ".md").read_text(encoding="utf-8")
     assert "[p. 1]" in md and "--- page" not in md and "matching _for_AI.pdf" in md
+
+
+def test_many_papers_share_one_figure_budget(tmp_path, monkeypatch):
+    """A batch of papers with many figures still gives one PDF; figures are spread evenly."""
+    from pypdf import PdfReader, PdfWriter
+    from PIL import ImageDraw
+    from fitpack import limits
+    monkeypatch.setattr(limits, "FIGURE_PAGES_BATCH", 4)
+    folder = tmp_path / "in"
+    folder.mkdir()
+    chart = Image.new("RGB", (900, 600), "white")
+    ImageDraw.Draw(chart).rectangle([100, 100, 800, 500], outline="black", width=6)
+    chart.save(tmp_path / "c.pdf", "PDF")
+    text_pdf(tmp_path / "t.pdf", text="Results show a significant effect in the treatment group", pages=4)
+    for n in range(3):
+        w = PdfWriter()
+        for f in ("t.pdf", "c.pdf", "c.pdf"):
+            for page in PdfReader(tmp_path / f).pages:
+                w.add_page(page)
+        with open(folder / f"paper{n}.pdf", "wb") as fh:
+            w.write(fh)
+    batch = run(folder, tmp_path / "out")
+    import re as _re
+    added = [int(_re.search(r"(\d+) page\(s\) with figures", by_name(batch, f"paper{n}.pdf").detail).group(1))
+             for n in range(3)]
+    assert sum(added) == 4 and min(added) >= 1
+    assert sorted(p.suffix for p in batch.bundles) == [".md", ".pdf"]
+    assert any("left out" in by_name(batch, f"paper{n}.pdf").detail for n in range(3))

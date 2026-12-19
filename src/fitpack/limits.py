@@ -28,4 +28,6 @@ PDF_RENDER_MAX_EDGE = 2000    # drawings need more detail than photos
 BUNDLE_MAX_PAGES = 90           # chat apps read PDFs up to ~100 pages in full
 BUNDLE_MAX_BYTES = 25_000_000   # stay under ~30 MB upload limits
 BUNDLE_MAX_TEXT_BYTES = 20_000_000  # one Markdown file holds ~ thousands of pages of text
+FIGURE_PAGES_BATCH = 85        # figure pages for the whole batch, so it stays one PDF
+FIGURE_RENDER_MAX_EDGE = 1400  # figures stay readable but lighter than scans
 FIGURE_PAGES_MAX = 40          # text PDFs: at most this many figure pages added as images
