@@ -36,7 +36,7 @@ Real test: a 188 MB zip of 30 scanned engineering drawings became **one 18 MB PD
 
 Early prototype (v0.5), Mac and Windows. Feedback very welcome: open an issue and tell me what you dropped in and what came out.
 
-| Input | v0.2 |
+| Input | What FitPack does (v0.5) |
 |---|---|
 | zip, tar, tar.gz (7z with `pip install 'fitpack[7z]'`) | ✅ unpacked safely, nested up to 3 levels, Chinese/Japanese filenames fixed |
 | JPG, PNG, GIF, WebP, TIFF, BMP | ✅ shrunk, metadata (GPS, camera) removed |
@@ -59,6 +59,8 @@ If Windows SmartScreen warns you (the app is not code-signed yet), click **More 
 
 Download **FitPack-mac.zip** from the [latest release](https://github.com/saltysalt0120/fitpack/releases/latest), unzip it, drag **FitPack** into Applications and open it.
 The app is not notarized by Apple yet, so the first time macOS blocks it: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. After that it opens normally.
+
+This download is for Apple silicon Macs (M1 or newer). On an older Intel Mac, install from source (below).
 
 ### From source (any platform)
 
