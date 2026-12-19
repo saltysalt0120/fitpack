@@ -1,0 +1,59 @@
+name: test and build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
+  windows-exe:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install . pyinstaller
+      - name: Build FitPack.exe
+        run: pyinstaller --onefile --noconsole --name FitPack --collect-all pypdfium2 packaging/fitpack_app.py
+      - name: Smoke test (start the app, check it answers)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\FitPack.exe -ArgumentList "--no-browser","--port","8799" -PassThru
+          $ok = $false
+          foreach ($i in 1..30) {
+            Start-Sleep -Seconds 2
+            try { $r = Invoke-RestMethod http://127.0.0.1:8799/ping; if ($r.app -eq "fitpack") { $ok = $true; break } } catch {}
+          }
+          Stop-Process -Id $p.Id -Force
+          if (-not $ok) { throw "FitPack.exe did not start" }
+          Write-Host "FitPack.exe answered: version $($r.version)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FitPack-windows
+          path: dist/FitPack.exe
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release create "$GITHUB_REF_NAME" dist/FitPack.exe --title "FitPack $GITHUB_REF_NAME" --notes "Windows: download FitPack.exe and double-click it. No Python needed. If Windows SmartScreen warns you, click More info, then Run anyway." || gh release upload "$GITHUB_REF_NAME" dist/FitPack.exe --clobber

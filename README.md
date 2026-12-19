@@ -34,7 +34,7 @@ Real test: a 188 MB zip of 30 scanned engineering drawings became **one 18 MB PD
 
 ## Status
 
-Early prototype (v0.2), Mac first. Feedback very welcome: open an issue and tell me what you dropped in and what came out.
+Early prototype (v0.3), Mac and Windows. Feedback very welcome: open an issue and tell me what you dropped in and what came out.
 
 | Input | v0.2 |
 |---|---|
@@ -46,7 +46,14 @@ Early prototype (v0.2), Mac first. Feedback very welcome: open an issue and tell
 | Video, audio | ❌ listed as not read (key frames planned next) |
 | Word, Excel, PowerPoint, HEIC, RAR, CAD | ❌ listed as not read, with the reason |
 
-## Install (Mac)
+## Install
+
+### Windows
+
+Download **FitPack.exe** from the [latest release](https://github.com/saltysalt0120/fitpack/releases/latest) and double-click it. No Python needed.
+If Windows SmartScreen warns you (the app is not code-signed yet), click **More info → Run anyway**.
+
+### Mac
 
 Needs Python 3.10+.
 
@@ -77,7 +84,6 @@ fitpack watch ~/FitPack/inbox             # process anything dropped into a fold
 - Word / Excel / PowerPoint
 - OCR for scanned text
 - Let AI assistants call FitPack directly (MCP), so an email attachment gets unpacked without you lifting a finger
-- Windows
 
 ## License
 

@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from . import __version__, pipeline
+from .desktop import notify as _notify, reveal as _reveal
 
 
 def _report(batch) -> None:
@@ -18,27 +19,6 @@ def _report(batch) -> None:
     for p in batch.bundles:
         print(f"  give the AI: {p}")
     print(f"  details: {batch.folder / 'INVENTORY.md'}")
-
-
-def _notify(title: str, message: str) -> None:
-    if sys.platform != "darwin":
-        return
-    script = f'display notification {json.dumps(message)} with title {json.dumps(title)}'
-    try:
-        subprocess.run(["osascript", "-e", script], check=False, timeout=5,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-
-
-def _reveal(path: Path) -> None:
-    """Show the result in Finder, so the user sees right away that it is done."""
-    if sys.platform != "darwin":
-        return
-    try:
-        subprocess.run(["open", "-R", str(path)], check=False, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
 
 
 def cmd_run(args) -> int:

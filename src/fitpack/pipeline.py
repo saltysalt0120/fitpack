@@ -49,9 +49,15 @@ class BatchResult:
 _UNSAFE = re.compile(r"[^\w.\-]+", re.UNICODE)
 
 
+_WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+
+
 def safe_name(name: str, max_len: int = 60) -> str:
-    stem = _UNSAFE.sub("_", name).strip("._") or "file"
-    return stem[:max_len]
+    stem = _UNSAFE.sub("_", name).strip("._ ") or "file"
+    stem = stem[:max_len].rstrip("._ ") or "file"
+    if stem.split(".")[0].upper() in _WIN_RESERVED:      # names Windows refuses
+        stem = "_" + stem
+    return stem
 
 
 def _kind(name: str) -> str:
@@ -217,6 +223,8 @@ def _convert(entry: Entry, path: Path, folder: Path, keep_metadata: bool) -> Non
 def _keep_original(entry: Entry, path: Path, folder: Path) -> None:
     parts = [safe_name(p, 80) for p in Path(entry.name).parts]
     target = folder / "originals" / Path(*parts)
+    if len(str(target)) > 240:          # Windows path limit: keep it flat and short
+        target = folder / "originals" / f"{entry.number:04d}_{safe_name(Path(entry.name).name, 60)}"
     if target.exists():
         target = target.with_name(f"{entry.number:04d}_{target.name}")
     target.parent.mkdir(parents=True, exist_ok=True)

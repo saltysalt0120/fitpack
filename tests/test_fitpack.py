@@ -248,3 +248,10 @@ def test_single_pdf_bundle(tmp_path):
     assert len(batch.bundles) == 1 and batch.bundles[0].name == "pack_for_AI.pdf"
     pages = len(PdfReader(batch.bundles[0]).pages)
     assert pages == 1 + 2 + 12 + 1       # list, 2 overviews, 12 images, 1 text page
+
+
+def test_windows_safe_names():
+    assert pipeline.safe_name("CON") == "_CON"
+    assert pipeline.safe_name("nul.txt") == "_nul.txt"
+    assert pipeline.safe_name("a:b*c?.pdf") == "a_b_c_.pdf"
+    assert not pipeline.safe_name("trailing. ").endswith((".", " "))

@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import __version__, pipeline
+from .desktop import reveal
 
 STATE_DIR = Path.home() / ".fitpack"
 JOBS: dict[str, dict] = {}
@@ -171,8 +172,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/api/reveal":
             target = Path(body.get("path", ""))
-            if self._inside_out(target) and target.exists() and sys.platform == "darwin":
-                subprocess.run(["open", "-R", str(target)], check=False)
+            if self._inside_out(target) and target.exists():
+                reveal(target)
             return self._json({"ok": True})
         return self._send(404, b"")
 
@@ -372,7 +373,7 @@ function done(j){
     div.innerHTML = `<div class="pdf">PDF</div><div style="flex:1;min-width:0"><div class="name"></div><div class="muted">${mb(j.size / j.bundles.length)}</div></div>`;
     div.querySelector(".name").textContent = name;
     const reveal = document.createElement("button");
-    reveal.className = "primary"; reveal.textContent = "Show in Finder";
+    reveal.className = "primary"; reveal.textContent = navigator.platform.startsWith("Win") ? "Show in folder" : "Show in Finder";
     reveal.onclick = () => api("POST","/api/reveal", JSON.stringify({path:p}), {"Content-Type":"application/json"});
     const open = document.createElement("button");
     open.className = "ghost"; open.textContent = "Open";

@@ -24,6 +24,10 @@ _CJK_FONTS = [
     "/System/Library/Fonts/STHeiti Light.ttc",
     "C:/Windows/Fonts/msjh.ttc",
     "C:/Windows/Fonts/msyh.ttc",
+    "C:/Windows/Fonts/YuGothR.ttc",
+    "C:/Windows/Fonts/malgun.ttf",
+    "C:/Windows/Fonts/simsun.ttc",
+    "C:/Windows/Fonts/segoeui.ttf",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
 ]
