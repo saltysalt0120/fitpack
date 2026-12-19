@@ -26,7 +26,9 @@ FitPack is for you if you have ever searched for something like:
 
 The usual answer is "unzip it yourself and upload the files a few at a time." FitPack does that for you, and packs the result into a single file that fits.
 
-<p align="center"><img src="docs/drop.png" width="45%"> <img src="docs/result.png" width="45%"></p>
+| 1. Drop | 2. Get one PDF |
+|---|---|
+| <img src="docs/drop.png" width="400"> | <img src="docs/result.png" width="400"> |
 
 Real test: a 188 MB zip of 30 scanned engineering drawings became **one 18 MB PDF** that Claude could read and search on the first try.
 
