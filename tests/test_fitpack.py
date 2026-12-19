@@ -314,3 +314,44 @@ def test_many_text_pdfs_fit_in_one_file(tmp_path):
     assert [p.suffix for p in batch.bundles] == [".md"]
     md = batch.bundles[0].read_text(encoding="utf-8")
     assert md.count("## #") == 29 and batch.bundles[0].stat().st_size < 2_000_000
+
+
+PAPER = """Social capital and export performance
+Jane Doe
+Abstract
+We study ties.
+1. Introduction
+Exports matter.
+2. LITERATURE REVIEW
+Ties help.
+2.2 Hypothesis development
+H1: Ties increase exports.
+3. Method
+We surveyed 300 firms.
+4. Results
+Significant.
+5. Discussion
+Extends theory.
+References
+Smith 2020.
+"""
+
+
+def test_keep_only_some_sections(tmp_path):
+    import docx
+    folder = tmp_path / "in"
+    folder.mkdir()
+    d = docx.Document()
+    for line in PAPER.splitlines():
+        d.add_paragraph(line)
+    d.save(folder / "paper.docx")
+    (folder / "memo.docx").write_bytes(b"")
+    d2 = docx.Document(); d2.add_paragraph("Results are good. Please review."); d2.save(folder / "memo.docx")
+    batch = pipeline.process(folder, tmp_path / "out", sections={"litreview", "hypotheses", "discussion"})
+    md = next(p for p in batch.bundles if p.suffix == ".md").read_text(encoding="utf-8")
+    assert "Ties help." in md and "H1: Ties increase exports." in md and "Extends theory." in md
+    assert "We surveyed 300 firms." not in md and "Smith 2020." not in md
+    assert "Social capital and export performance" in md          # title kept
+    assert "removed: Abstract, Introduction, Method, Results, References" in by_name(batch, "paper.docx").detail
+    memo = by_name(batch, "memo.docx")
+    assert "kept the whole text" in memo.detail and "Results are good." in md

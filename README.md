@@ -34,7 +34,7 @@ Real test: a 188 MB zip of 30 scanned engineering drawings became **one 18 MB PD
 
 ## Status
 
-Early prototype (v0.6), Mac and Windows. Feedback very welcome: [2-minute form, no sign-in](https://docs.google.com/forms/d/e/1FAIpQLSfvrWlAzNFaWmaAqGV16Qg2ryDbBwifHG-ImLLgQd0kGqLSVg/viewform), or open an issue.
+Early prototype (v0.7), Mac and Windows. Feedback very welcome: [2-minute form, no sign-in](https://docs.google.com/forms/d/e/1FAIpQLSfvrWlAzNFaWmaAqGV16Qg2ryDbBwifHG-ImLLgQd0kGqLSVg/viewform), or open an issue.
 
 | Input | What FitPack does (v0.5) |
 |---|---|
@@ -43,6 +43,7 @@ Early prototype (v0.6), Mac and Windows. Feedback very welcome: [2-minute form, 
 | PDF with text | ✅ text per page |
 | Scanned PDF (no text layer) | ✅ each page rendered as an image, contrast boosted |
 | TXT, CSV, MD, JSON… | ✅ |
+| Research papers | ✅ optional: keep only chosen sections (e.g. literature review, hypotheses, discussion); papers whose headings can't be found are kept whole |
 | Word, Excel, PowerPoint (.docx, .xlsx, .pptx) | ✅ text, tables, every sheet, every slide + speaker notes (embedded pictures not yet) |
 | Old .doc / .xls / .ppt | ❌ listed as not read, with "save as .docx" advice |
 | Video, audio | ❌ listed as not read (key frames planned next) |

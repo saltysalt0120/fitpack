@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import UnidentifiedImageError
 
-from . import archives, bundle, documents, images, inventory, limits, office
+from . import archives, bundle, documents, images, inventory, limits, office, sections as paper_sections
 
 VIDEO_AUDIO_SUFFIXES = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".wmv",
                         ".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg"}
@@ -107,7 +107,8 @@ def _new_batch_folder(out_root: Path, source_name: str, now: datetime) -> Path:
 
 
 def process(source: Path, out_root: Path, keep_metadata: bool = False,
-            now: datetime | None = None, on_progress=None, name: str | None = None) -> BatchResult:
+            now: datetime | None = None, on_progress=None, name: str | None = None,
+            sections: set[str] | None = None) -> BatchResult:
     source = Path(source)
     now = now or datetime.now()
     display_name = name or source.name
@@ -157,6 +158,8 @@ def process(source: Path, out_root: Path, keep_metadata: bool = False,
                 continue
 
             _convert(entry, path, folder, keep_metadata)
+            if sections and entry.status == "ok" and (entry.kind == "pdf" or entry.name.lower().endswith(".docx")):
+                _keep_sections(entry, set(sections))
             _keep_original(entry, path, folder)
 
         sheets = images.contact_sheets(
@@ -228,6 +231,19 @@ def _convert(entry: Entry, path: Path, folder: Path, keep_metadata: bool) -> Non
         entry.status, entry.detail = "unreadable", str(exc)
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         entry.status, entry.detail = "unreadable", f"could not open this file ({type(exc).__name__})"
+
+
+def _keep_sections(entry: Entry, keep: set[str]) -> None:
+    texts = [o for o in entry.outputs if o.suffix == ".txt"]
+    if not texts:
+        return
+    full = "\n".join(t.read_text(encoding="utf-8") for t in texts)
+    filtered, note = paper_sections.filter_text(full, keep)
+    for t in texts[1:]:
+        t.unlink()
+    texts[0].write_text(filtered, encoding="utf-8")
+    entry.outputs = [texts[0]] + [o for o in entry.outputs if o.suffix != ".txt"]
+    entry.detail = f"{entry.detail}; {note}"
 
 
 def _keep_original(entry: Entry, path: Path, folder: Path) -> None:

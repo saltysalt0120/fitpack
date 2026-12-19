@@ -48,7 +48,8 @@ def _run_job(job_id: str, out_root: Path) -> None:
             with LOCK:
                 job.update(stage=stage, done=done, current=current)
 
-        batch = pipeline.process(source, out_root, on_progress=progress, name=name)
+        batch = pipeline.process(source, out_root, on_progress=progress, name=name,
+                                 sections=set(job["sections"]) if job.get("sections") else None)
         with LOCK:
             job.update(
                 state="done",
@@ -157,10 +158,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/new":
             job_id = secrets.token_hex(6)
             label = str(body.get("label") or "Dropped files")[:80]
+            from .sections import SECTIONS
+            secs = [k for k in (body.get("sections") or []) if k in SECTIONS] or None
             with LOCK:
                 JOBS[job_id] = {"state": "uploading", "label": label,
                                 "upload": Path(tempfile.mkdtemp(prefix="fitpack-up-")),
-                                "stage": "uploading", "done": 0, "current": ""}
+                                "stage": "uploading", "done": 0, "current": "", "sections": secs}
             return self._json({"id": job_id})
         if path.startswith("/api/start/"):
             job_id = path.rsplit("/", 1)[-1]
@@ -287,6 +290,12 @@ PAGE = r"""<!doctype html>
       <div class="small">or click to choose files</div>
     </div>
     <input id="pick" type="file" multiple class="hidden">
+    <details id="secBox" style="margin-top:16px">
+      <summary style="cursor:pointer;color:var(--sub)">Research papers: keep only some sections</summary>
+      <div class="muted" style="margin:10px 0 8px;font-size:13px">Leave this off for normal files. When on, each paper keeps its title and the sections you tick; a paper whose headings can't be found is kept whole, and the list says so.</div>
+      <label style="display:block;margin:6px 0"><input type="checkbox" id="secOn"> <b>Only keep these sections</b></label>
+      <div id="secList" style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:6px"></div>
+    </details>
   </section>
 
   <section id="work" class="hidden">
@@ -316,6 +325,8 @@ PAGE = r"""<!doctype html>
 
 <script>
 const T = "__TOKEN__";
+const SECS = [["abstract","Abstract",1],["intro","Introduction",0],["litreview","Literature review",1],["hypotheses","Hypotheses",1],
+              ["method","Method",0],["results","Results",0],["discussion","Discussion",1],["conclusion","Conclusion",1],["references","References",0]];
 const VERSION = "__VERSION__";
 let lastJob = null;
 function feedback(){
@@ -361,7 +372,8 @@ async function pack(items){
   const total = items.reduce((a, x) => a + x.file.size, 0);
   let sent = 0;
   try{
-    const {id} = await (await api("POST","/api/new", JSON.stringify({label}), {"Content-Type":"application/json"})).json();
+    const sections = $("secOn").checked ? [...document.querySelectorAll(".sec:checked")].map(c => c.value) : [];
+    const {id} = await (await api("POST","/api/new", JSON.stringify({label, sections}), {"Content-Type":"application/json"})).json();
     for (const x of items){
       $("workDetail").textContent = x.path;
       const r = await api("PUT", "/api/upload/"+id+"/"+x.path.split("/").map(encodeURIComponent).join("/"), x.file);
@@ -437,6 +449,20 @@ document.addEventListener("drop", async e => { if (!$("start").classList.contain
 drop.onclick = () => $("pick").click();
 drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") $("pick").click(); };
 $("pick").onchange = () => pack([...$("pick").files].map(f => ({file:f, path:f.name})));
+(function(){
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("fitpack-sections") || "null"); } catch (e) {}
+  for (const [k, name, def] of SECS){
+    const l = document.createElement("label");
+    l.innerHTML = `<input type="checkbox" class="sec" value="${k}"> ${name}`;
+    l.querySelector("input").checked = saved ? saved.keep.includes(k) : !!def;
+    $("secList").append(l);
+  }
+  if (saved && saved.on){ $("secOn").checked = true; $("secBox").open = true; }
+  const store = () => { try { localStorage.setItem("fitpack-sections", JSON.stringify({on: $("secOn").checked,
+      keep: [...document.querySelectorAll(".sec:checked")].map(c => c.value)})); } catch (e) {} };
+  $("secBox").addEventListener("change", store);
+})();
 document.querySelectorAll(".fb").forEach(a => a.onclick = e => { e.preventDefault(); feedback(); });
 $("quit").onclick = async e => { e.preventDefault(); await api("POST","/api/quit"); document.body.innerHTML = "<p style='margin:80px auto;color:gray'>FitPack has stopped. You can close this tab.</p>"; };
 $("again").onclick = $("retry").onclick = () => { $("pick").value = ""; $("barFill").style.width = "0"; show("start"); };
