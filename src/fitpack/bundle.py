@@ -3,6 +3,7 @@ and page, and the extracted text. Split into parts if it would be too big for ch
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -126,7 +127,7 @@ def _text_bundle(batch, text_entries, stem: str, out_dir: Path) -> list[Path]:
 
 def build(batch, out_dir: Path, on_page=None) -> list[Path]:
     tick = on_page or (lambda i, n: None)
-    stem = batch.folder.name.removesuffix("_FitPack")
+    stem = re.sub(r"_FitPack(-\d+)?$", "", batch.folder.name)
     usable = [e for e in batch.entries if e.status in ("ok", "partial")]
     pictures = [e for e in usable if any(o.suffix in (".jpg", ".png") for o in e.outputs)]
     texts = [e for e in usable if e not in pictures and any(o.suffix == ".txt" for o in e.outputs)]

@@ -207,12 +207,31 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, b"")
 
 
-def _existing(port: int) -> bool:
+def _running_version(port: int) -> str | None:
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/ping", timeout=1) as r:
-            return json.loads(r.read()).get("app") == "fitpack"
+            data = json.loads(r.read())
+            return data.get("version", "?") if data.get("app") == "fitpack" else None
     except Exception:
-        return False
+        return None
+
+
+def _existing(port: int) -> bool:
+    return _running_version(port) is not None
+
+
+def _stop_old(port: int, token: str) -> None:
+    """An older FitPack is still running in the background: ask it to quit so this version starts."""
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/quit", method="POST",
+                                     headers={"X-FitPack-Token": token})
+        urllib.request.urlopen(req, timeout=2).read()
+    except Exception:
+        pass
+    for _ in range(20):
+        if not _existing(port):
+            return
+        time.sleep(0.25)
 
 
 def main(argv=None) -> int:
@@ -230,6 +249,9 @@ def main(argv=None) -> int:
     token = token_file.read_text().strip()
     url = f"http://127.0.0.1:{args.port}/?t={token}"
 
+    running = _running_version(args.port)
+    if running and running != __version__ and not args.serve:
+        _stop_old(args.port, token)    # replace an older version that is still running
     if _existing(args.port):           # already running: just bring the window up
         if not args.no_browser:
             webbrowser.open(url)
