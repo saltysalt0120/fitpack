@@ -97,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/":
             if query.get("t", [""])[0] != self.server.token:
                 return self._send(403, b"Open FitPack from its app icon.", "text/plain")
-            return self._send(200, PAGE.replace("__TOKEN__", self.server.token).encode("utf-8"),
+            return self._send(200, PAGE.replace("__TOKEN__", self.server.token).replace("__VERSION__", __version__).encode("utf-8"),
                               "text/html; charset=utf-8")
         if url.path.startswith("/api/job/"):
             if query.get("t", [""])[0] != self.server.token:
@@ -300,6 +300,7 @@ PAGE = r"""<!doctype html>
     <div id="files"></div>
     <div class="tip">👉 <b>Drag this file into ChatGPT, Claude or Gemini.</b> Everything inside is numbered, so you can ask things like “which drawing shows the pipe supports?”</div>
     <div id="bad"></div>
+    <div class="muted" style="margin-top:14px;font-size:13px">Did the AI understand it? Anything confusing? <a href="#" class="fb">Tell me in 1 minute</a> — your files are never sent.</div>
     <img id="sheet" class="sheet hidden" alt="Overview of the images">
     <div class="row" style="margin-top:18px"><button class="ghost" id="again">Pack something else</button></div>
   </section>
@@ -307,13 +308,23 @@ PAGE = r"""<!doctype html>
   <section id="fail" class="hidden">
     <h2 class="warn" style="margin-top:0">Something went wrong</h2>
     <div class="muted" id="failMsg"></div>
-    <div class="row" style="margin-top:16px"><button class="primary" id="retry">Try again</button></div>
+    <div class="row" style="margin-top:16px"><button class="primary" id="retry">Try again</button><button class="ghost fb">Report this problem</button></div>
   </section>
 </div>
-<footer>Runs only on this computer. Nothing is uploaded anywhere. · <a href="#" id="quit" style="color:inherit">Quit FitPack</a></footer>
+<footer>Runs only on this computer. Nothing is uploaded anywhere. · <a href="#" class="fb" style="color:inherit">Send feedback</a> · <a href="#" id="quit" style="color:inherit">Quit FitPack</a></footer>
 
 <script>
 const T = "__TOKEN__";
+const VERSION = "__VERSION__";
+let lastJob = null;
+function feedback(){
+  const os = navigator.userAgent.includes("Mac") ? "Mac" : navigator.userAgent.includes("Windows") ? "Windows" : "Other";
+  let ctx = `FitPack ${VERSION} on ${os}`;
+  if (lastJob && lastJob.total !== undefined) ctx += `\nLast pack: ${lastJob.readable} of ${lastJob.total} files readable`;
+  if (lastJob && lastJob.error) ctx += `\nError shown: ${lastJob.error}`;
+  const body = `**What happened, or what would make FitPack better?**\n\n\n**What kind of files did you drop in?** (e.g. a zip of scanned drawings, 30 photos, an Excel sheet — please don't attach private files)\n\n\n---\n${ctx}`;
+  window.open("https://github.com/saltysalt0120/fitpack/issues/new?labels=feedback&title=" + encodeURIComponent("Feedback: ") + "&body=" + encodeURIComponent(body));
+}
 const $ = id => document.getElementById(id);
 const show = id => ["start","work","done","fail"].forEach(s => $(s).classList.toggle("hidden", s !== id));
 const api = (method, path, body, headers={}) =>
@@ -379,6 +390,7 @@ async function poll(id){
 }
 
 function done(j){
+  lastJob = j;
   show("done");
   const bad = j.unreadable.length;
   $("doneTitle").textContent = bad ? "Ready, with a few gaps" : "Ready";
@@ -415,7 +427,7 @@ function done(j){
   else $("sheet").classList.add("hidden");
 }
 
-function fail(msg){ show("fail"); $("failMsg").textContent = msg; }
+function fail(msg){ lastJob = {error: msg}; show("fail"); $("failMsg").textContent = msg; }
 
 const drop = $("drop");
 ["dragenter","dragover"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
@@ -424,6 +436,7 @@ document.addEventListener("drop", async e => { if (!$("start").classList.contain
 drop.onclick = () => $("pick").click();
 drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") $("pick").click(); };
 $("pick").onchange = () => pack([...$("pick").files].map(f => ({file:f, path:f.name})));
+document.querySelectorAll(".fb").forEach(a => a.onclick = e => { e.preventDefault(); feedback(); });
 $("quit").onclick = async e => { e.preventDefault(); await api("POST","/api/quit"); document.body.innerHTML = "<p style='margin:80px auto;color:gray'>FitPack has stopped. You can close this tab.</p>"; };
 $("again").onclick = $("retry").onclick = () => { $("pick").value = ""; $("barFill").style.width = "0"; show("start"); };
 </script>
