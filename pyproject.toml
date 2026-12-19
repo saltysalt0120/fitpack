@@ -9,6 +9,7 @@ description = "Turn any pile of files into something every AI can read. Runs ful
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
+keywords = ["chatgpt", "claude", "gemini", "llm", "zip", "upload limit", "scanned pdf", "attachments", "ai file reader", "local", "privacy"]
 dependencies = [
     "pillow>=10.0",
     "pypdf>=4.0",

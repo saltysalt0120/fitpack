@@ -11,6 +11,21 @@ FitPack does that work first. Drop in a zip, a folder or a pile of files, and yo
 - every image and every scanned page, cleaned up and labelled
 - text pulled from PDFs and text files
 
+## Is this your problem?
+
+FitPack is for you if you have ever searched for something like:
+
+- ChatGPT can't read my zip file / Claude won't open a zip attachment
+- how to upload more than 20 files to Claude / too many attachments in ChatGPT
+- file too large to upload to ChatGPT, Claude or Gemini
+- AI can't read a scanned PDF / PDF has no text, AI says the document is empty
+- how to give an AI hundreds of photos at once
+- AI agent can't open the zip attached to an email
+- how to share a folder with ChatGPT or Claude
+- AI can't read Chinese file names in a zip (Big5 / GBK filenames show as garbage)
+
+The usual answer is "unzip it yourself and upload the files a few at a time." FitPack does that for you, and packs the result into a single file that fits.
+
 <p align="center"><img src="docs/drop.png" width="45%"> <img src="docs/result.png" width="45%"></p>
 
 Real test: a 188 MB zip of 30 scanned engineering drawings became **one 18 MB PDF** that Claude could read and search on the first try.
