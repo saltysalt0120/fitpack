@@ -24,6 +24,7 @@ class Entry:
     kind: str                 # image, pdf, text, archive, office, media, other
     size: int
     status: str = ""          # "ok", "partial", "unreadable", "unpacked"
+    paper: bool = False       # looks like a research paper (has section headings)
     detail: str = ""
     outputs: list[Path] = field(default_factory=list)
 
@@ -89,7 +90,7 @@ def _walk(folder: Path) -> list[tuple[str, Path]]:
     return found
 
 
-def _new_batch_folder(out_root: Path, source_name: str, now: datetime) -> Path:
+def _new_batch_folder(out_root: Path, source_name: str, now: datetime, variant: str = "") -> Path:
     stem = Path(source_name).name
     for suffix in sorted(archives.ARCHIVE_SUFFIXES, key=len, reverse=True):
         if stem.lower().endswith(suffix):
@@ -97,7 +98,7 @@ def _new_batch_folder(out_root: Path, source_name: str, now: datetime) -> Path:
             break
     else:
         stem = Path(source_name).stem if Path(source_name).suffix else stem
-    base = out_root / f"{safe_name(stem, 60)}_FitPack"
+    base = out_root / f"{safe_name(stem, 60)}{'_' + variant if variant else ''}_FitPack"
     folder, n = base, 2
     while folder.exists():
         folder = base.with_name(f"{base.name}-{n}")
@@ -108,11 +109,11 @@ def _new_batch_folder(out_root: Path, source_name: str, now: datetime) -> Path:
 
 def process(source: Path, out_root: Path, keep_metadata: bool = False,
             now: datetime | None = None, on_progress=None, name: str | None = None,
-            sections: set[str] | None = None) -> BatchResult:
+            sections: set[str] | None = None, variant: str = "") -> BatchResult:
     source = Path(source)
     now = now or datetime.now()
     display_name = name or source.name
-    folder = _new_batch_folder(Path(out_root), display_name, now)
+    folder = _new_batch_folder(Path(out_root), display_name, now, variant)
     report = on_progress or (lambda stage, done, current: None)
     entries: list[Entry] = []
     junk = 0
@@ -158,8 +159,12 @@ def process(source: Path, out_root: Path, keep_metadata: bool = False,
                 continue
 
             _convert(entry, path, folder, keep_metadata)
-            if sections and entry.status == "ok" and (entry.kind == "pdf" or entry.name.lower().endswith(".docx")):
-                _keep_sections(entry, set(sections))
+            if entry.status == "ok" and (entry.kind == "pdf" or entry.name.lower().endswith(".docx")):
+                texts = [o for o in entry.outputs if o.suffix == ".txt"]
+                entry.paper = bool(texts) and paper_sections.looks_like_paper(
+                    "\n".join(t.read_text(encoding="utf-8") for t in texts))
+                if sections:
+                    _keep_sections(entry, set(sections))
             _keep_original(entry, path, folder)
 
         sheets = images.contact_sheets(
@@ -172,7 +177,7 @@ def process(source: Path, out_root: Path, keep_metadata: bool = False,
 
     report("packing", len(entries), "")
     batch = BatchResult(source_name=display_name, folder=folder, entries=entries, junk=junk, sheets=sheets)
-    batch.bundles = bundle.build(batch, folder)
+    batch.bundles = bundle.build(batch, folder, lambda i, n: report("packing", i, f"page {i} of {n}"))
     inventory.write(batch, now)
     return batch
 

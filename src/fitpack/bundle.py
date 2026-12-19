@@ -124,7 +124,8 @@ def _text_bundle(batch, text_entries, stem: str, out_dir: Path) -> list[Path]:
     return paths
 
 
-def build(batch, out_dir: Path) -> list[Path]:
+def build(batch, out_dir: Path, on_page=None) -> list[Path]:
+    tick = on_page or (lambda i, n: None)
     stem = batch.folder.name.removesuffix("_FitPack")
     usable = [e for e in batch.entries if e.status in ("ok", "partial")]
     pictures = [e for e in usable if any(o.suffix in (".jpg", ".png") for o in e.outputs)]
@@ -140,9 +141,11 @@ def build(batch, out_dir: Path) -> list[Path]:
     pages += text_pages(f"FitPack — {batch.source_name}", _summary_text(batch))
     for i, sheet in enumerate(batch.sheets, 1):
         pages.append(labelled(sheet, f"Overview {i}/{len(batch.sheets)}"))
+    total = sum(len([o for o in e.outputs if o.suffix in (".jpg", ".png")]) for e in pictures)
     for e in pictures:
         pics = [o for o in e.outputs if o.suffix in (".jpg", ".png")]
         for n, pic in enumerate(pics, 1):
+            tick(len(pages), total)
             suffix = f"  p{n}/{len(pics)}" if len(pics) > 1 else ""
             pages.append(labelled(pic, f"#{e.number}  {Path(e.name).name}{suffix}"))
 

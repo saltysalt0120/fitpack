@@ -26,11 +26,26 @@ SECTIONS = {
               r"|conflicts? of interests?|data availability( statement)?|supplementary material"),
 }
 
+ZH = {
+    "abstract": r"(中文|英文)?摘要",
+    "intro": r"緒論|前言|導論|研究背景與動機|研究背景|研究動機",
+    "litreview": r"文獻探討|文獻回顧|理論基礎|理論背景|理論與文獻探討|相關研究|文獻與理論",
+    "hypotheses": r"研究假設|研究假說|假設推論|假說推論|研究架構與假設|研究架構",
+    "method": r"研究方法|研究設計|資料與方法|研究對象|研究樣本|樣本與資料|變數衡量|研究方法與設計",
+    "results": r"研究結果|實證結果|資料分析|分析結果|實證分析|研究發現",
+    "discussion": r"討論|研究討論|研究意涵|管理意涵|實務意涵|理論意涵|討論與意涵",
+    "conclusion": r"結論|結論與建議|研究結論|研究限制|未來研究|研究限制與未來研究方向|研究限制與建議",
+    "references": r"參考文獻|參考書目|引用文獻",
+    "other": r"附錄|誌謝|致謝",
+}
+
 DEFAULT_PAPER_SECTIONS = {"abstract", "litreview", "hypotheses", "discussion", "conclusion"}
 
 _NUM = r"(?:(?:\d+(?:\.\d+)*|[ivxIVX]+|[A-Z])[.)]?\s+)?"
 _PATTERNS = [(key, re.compile(rf"^\s*#*\s*{_NUM}(?:{rx})\s*[:.]?\s*$", re.IGNORECASE))
              for key, (_, rx) in SECTIONS.items()]
+_ZH_NUM = r"(?:第[一二三四五六七八九十百\d]+[章節]|[一二三四五六七八九十]+[、．.]|[(（][一二三四五六七八九十\d]+[)）]|\d+(?:\.\d+)*[.、]?)?"
+_ZH_PATTERNS = [(key, re.compile(rf"^{_ZH_NUM}(?:{rx})[:：]?$")) for key, rx in ZH.items()]
 _COMBINED_HYP = re.compile(r"hypothes[ie]s", re.IGNORECASE)
 _HYP_LINE = re.compile(r"^\s*(H\d+[a-z]?|Hypothesis\s+\d+[a-z]?)\s*[:.)]", re.IGNORECASE)
 
@@ -44,7 +59,17 @@ def _heading(line: str) -> str | None:
             if key == "litreview" and _COMBINED_HYP.search(text):
                 return "hypotheses"
             return key
+    compact = re.sub(r"\s+", "", text)        # PDFs often space out Chinese headings: 文 獻 探 討
+    if len(compact) <= 30:
+        for key, pattern in _ZH_PATTERNS:
+            if pattern.match(compact):
+                return key
     return None
+
+
+def looks_like_paper(text: str) -> bool:
+    kinds = {k for line in text.splitlines() if (k := _heading(line)) and k not in ("other", "abstract")}
+    return len(kinds) >= 3
 
 
 def label(keys) -> str:
@@ -56,7 +81,7 @@ def filter_text(text: str, keep: set[str]) -> tuple[str, str]:
     lines = text.splitlines()
     found: list[tuple[int, str]] = [(i, k) for i, line in enumerate(lines) if (k := _heading(line))]
     kinds = {k for _, k in found if k not in ("other", "abstract")}
-    if len(kinds) < 2:
+    if len(kinds) < 3:
         return text, "kept the whole text: no clear paper section headings found"
 
     first = found[0][0]

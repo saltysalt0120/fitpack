@@ -48,8 +48,9 @@ def _run_job(job_id: str, out_root: Path) -> None:
             with LOCK:
                 job.update(stage=stage, done=done, current=current)
 
-        batch = pipeline.process(source, out_root, on_progress=progress, name=name,
-                                 sections=set(job["sections"]) if job.get("sections") else None)
+        secs = set(job["sections"]) if job.get("sections") else None
+        batch = pipeline.process(source, out_root, on_progress=progress, name=name, sections=secs,
+                                 variant="sections" if secs and job.get("refilter") else "")
         with LOCK:
             job.update(
                 state="done",
@@ -60,13 +61,14 @@ def _run_job(job_id: str, out_root: Path) -> None:
                 total=len([e for e in batch.entries if e.status != "unpacked"]),
                 sheet=str(batch.sheets[0]) if batch.sheets else None,
                 size=sum(Path(p).stat().st_size for p in batch.bundles),
+                papers=sum(1 for e in batch.entries if e.paper),
+                used_sections=sorted(secs) if secs else [],
                 sizes=[Path(p).stat().st_size for p in batch.bundles],
             )
     except Exception as exc:  # show the error in the window instead of dying
         with LOCK:
             job.update(state="error", error=f"{type(exc).__name__}: {exc}")
-    finally:
-        shutil.rmtree(upload, ignore_errors=True)
+    # the upload is kept until the next pack, so "keep only some sections" can re-run quickly
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -156,6 +158,11 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0") or 0)
         body = json.loads(self.rfile.read(length) or b"{}") if length else {}
         if path == "/api/new":
+            with LOCK:
+                for old in JOBS.values():
+                    if old.get("upload") and old["state"] in ("done", "error"):
+                        shutil.rmtree(old["upload"], ignore_errors=True)
+                        old["upload"] = None
             job_id = secrets.token_hex(6)
             label = str(body.get("label") or "Dropped files")[:80]
             from .sections import SECTIONS
@@ -174,6 +181,20 @@ class Handler(BaseHTTPRequestHandler):
                 job["state"] = "working"
             threading.Thread(target=_run_job, args=(job_id, self.server.out_root), daemon=True).start()
             return self._json({"ok": True})
+        if path.startswith("/api/refilter/"):
+            from .sections import SECTIONS
+            old_id = path.rsplit("/", 1)[-1]
+            secs = [k for k in (body.get("sections") or []) if k in SECTIONS]
+            with LOCK:
+                old = JOBS.get(old_id)
+                if not old or not old.get("upload") or not Path(old["upload"]).exists() or not secs:
+                    return self._send(400, b"")
+                job_id = secrets.token_hex(6)
+                JOBS[job_id] = {"state": "working", "label": old["label"], "upload": old["upload"],
+                                "stage": "reading", "done": 0, "current": "", "sections": secs, "refilter": True}
+                old["upload"] = None
+            threading.Thread(target=_run_job, args=(job_id, self.server.out_root), daemon=True).start()
+            return self._json({"id": job_id})
         if path == "/api/quit":
             self._json({"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
@@ -309,6 +330,11 @@ PAGE = r"""<!doctype html>
     <div class="muted" id="doneSummary"></div>
     <div id="files"></div>
     <div class="tip">👉 <b id="tipWhat">Drag this file into ChatGPT, Claude or Gemini.</b> Everything inside is numbered, so you can ask things like “which drawing shows the pipe supports?”</div>
+    <div id="paperBox" class="tip hidden" style="background:color-mix(in srgb,var(--accent) 8%,transparent)">
+      <b id="paperTitle"></b> Keep only some sections to make the file shorter, so the AI can read more papers at once:
+      <div id="paperList" style="display:flex;flex-wrap:wrap;gap:6px 16px;margin:10px 0"></div>
+      <button class="primary" id="paperGo">Make a shorter version</button>
+    </div>
     <div id="bad"></div>
     <div class="muted" style="margin-top:14px;font-size:13px">Did the AI understand it? Anything confusing? <a href="#" class="fb">Tell me in 2 minutes</a> (no sign-in) — your files are never sent.</div>
     <img id="sheet" class="sheet hidden" alt="Overview of the images">
@@ -382,6 +408,7 @@ async function pack(items){
       $("barFill").style.width = (total ? 40*sent/total : 40) + "%";
     }
     await api("POST","/api/start/"+id);
+    lastId = id;
     poll(id);
   }catch(e){ fail(e.message); }
 }
@@ -390,7 +417,8 @@ async function poll(id){
   const j = await (await fetch("/api/job/"+id+"?t="+T)).json();
   if (j.state === "working"){
     $("workTitle").textContent = j.stage === "packing" ? "Building one file for your AI…" : "Making each file readable…";
-    $("workDetail").textContent = j.current ? `${j.done} done · ${j.current}` : "";
+    $("workDetail").textContent = j.stage === "packing" ? (j.current ? `Adding images and scans · ${j.current}` : "")
+                                : j.current ? `${j.done} done · ${j.current}` : "";
     const w = j.stage === "packing" ? 90 : Math.min(85, 40 + j.done * 1.5);
     $("barFill").style.width = w + "%";
     return setTimeout(() => poll(id), 500);
@@ -400,8 +428,21 @@ async function poll(id){
   done(j);
 }
 
+let lastId = null;
 function done(j){
   lastJob = j;
+  const pb = $("paperBox");
+  if (j.papers > 0 && !(j.used_sections || []).length){
+    $("paperTitle").textContent = j.papers === 1 ? "This looks like a research paper." : `${j.papers} files look like research papers.`;
+    $("paperList").innerHTML = "";
+    for (const c of document.querySelectorAll(".sec")){
+      const l = document.createElement("label");
+      l.innerHTML = `<input type="checkbox" class="sec2" value="${c.value}"> ${c.parentElement.textContent.trim()}`;
+      l.querySelector("input").checked = c.checked;
+      $("paperList").append(l);
+    }
+    pb.classList.remove("hidden");
+  } else pb.classList.add("hidden");
   show("done");
   const bad = j.unreadable.length;
   $("doneTitle").textContent = bad ? "Ready, with a few gaps" : "Ready";
@@ -464,6 +505,14 @@ $("pick").onchange = () => pack([...$("pick").files].map(f => ({file:f, path:f.n
   $("secBox").addEventListener("change", store);
 })();
 document.querySelectorAll(".fb").forEach(a => a.onclick = e => { e.preventDefault(); feedback(); });
+$("paperGo").onclick = async () => {
+  const sections = [...document.querySelectorAll(".sec2:checked")].map(c => c.value);
+  if (!sections.length) return;
+  show("work"); $("workTitle").textContent = "Keeping only the chosen sections…"; $("barFill").style.width = "50%";
+  const r = await api("POST","/api/refilter/"+lastId, JSON.stringify({sections}), {"Content-Type":"application/json"});
+  if (!r.ok) return fail("The original files are no longer available. Drop them in again with the sections option turned on.");
+  const {id} = await r.json(); lastId = id; poll(id);
+};
 $("quit").onclick = async e => { e.preventDefault(); await api("POST","/api/quit"); document.body.innerHTML = "<p style='margin:80px auto;color:gray'>FitPack has stopped. You can close this tab.</p>"; };
 $("again").onclick = $("retry").onclick = () => { $("pick").value = ""; $("barFill").style.width = "0"; show("start"); };
 </script>

@@ -52,7 +52,7 @@ def write(batch, now: datetime) -> None:
                      "open these first to find the right image, then open that image")
     if batch.bundles:
         lines += ["", "**Give the AI this:** " + ", ".join(f"`{rel(p)}`" for p in batch.bundles)
-                  + " — one PDF with everything below, readable by any AI chat."]
+                  + " — everything below in one place, readable by any AI chat."]
     lines += ["", "## How to read this folder", "",
               "- `overview/` — numbered grids of all images",
               "- `images/` — each image, shrunk and with hidden metadata (GPS, camera) removed; scanned PDF pages are here too",
