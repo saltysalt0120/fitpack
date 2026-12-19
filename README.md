@@ -98,3 +98,7 @@ fitpack watch ~/FitPack/inbox             # process anything dropped into a fold
 ## License
 
 MIT
+
+## What changed
+
+Every problem we hit and how it was fixed: [CHANGELOG.md](CHANGELOG.md)
