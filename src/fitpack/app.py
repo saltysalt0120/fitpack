@@ -62,6 +62,7 @@ def _run_job(job_id: str, out_root: Path) -> None:
                 sheet=str(batch.sheets[0]) if batch.sheets else None,
                 size=sum(Path(p).stat().st_size for p in batch.bundles),
                 papers=sum(1 for e in batch.entries if e.paper),
+                out_root=str(out_root),
                 used_sections=sorted(secs) if secs else [],
                 sizes=[Path(p).stat().st_size for p in batch.bundles],
             )
@@ -117,7 +118,16 @@ class Handler(BaseHTTPRequestHandler):
             if not self._inside_out(path) or not path.is_file():
                 return self._send(404, b"")
             ctype = {".pdf": "application/pdf", ".md": "text/plain; charset=utf-8"}.get(path.suffix, "image/jpeg")
-            return self._send(200, path.read_bytes(), ctype)
+            data = path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            if query.get("dl"):
+                self.send_header("Content-Disposition",
+                                 "attachment; filename*=UTF-8''" + urllib.parse.quote(path.name))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         return self._send(404, b"")
 
     def _inside_out(self, path: Path) -> bool:
@@ -364,7 +374,8 @@ PAGE = r"""<!doctype html>
     <div id="bad"></div>
     <div class="muted" style="margin-top:14px;font-size:13px">Did the AI understand it? Anything confusing? <a href="#" class="fb">Tell me in 2 minutes</a> (no sign-in) — your files are never sent.</div>
     <img id="sheet" class="sheet hidden" alt="Overview of the images">
-    <div class="row" style="margin-top:18px"><button class="ghost" id="again">Pack something else</button></div>
+    <div class="muted" style="margin-top:16px;font-size:13px">Everything FitPack makes is kept in <b id="outRoot"></b> · <a href="#" id="openAll">open that folder</a></div>
+    <div class="row" style="margin-top:12px"><button class="ghost" id="again">Pack something else</button></div>
   </section>
 
   <section id="fail" class="hidden">
@@ -457,6 +468,8 @@ async function poll(id){
 let lastId = null;
 function done(j){
   lastJob = j;
+  $("outRoot").textContent = (j.out_root || "").replace(/^.*[\\/](Users|home)[\\/][^\\/]+/, "~");
+  $("openAll").onclick = e => { e.preventDefault(); api("POST","/api/reveal", JSON.stringify({path: j.folder}), {"Content-Type":"application/json"}); };
   const pb = $("paperBox");
   if (j.papers > 0 && !(j.used_sections || []).length){
     $("paperTitle").textContent = j.papers === 1 ? "This looks like a research paper." : `${j.papers} files look like research papers.`;
@@ -485,10 +498,10 @@ function done(j){
     const reveal = document.createElement("button");
     reveal.className = "primary"; reveal.textContent = navigator.platform.startsWith("Win") ? "Show in folder" : "Show in Finder";
     reveal.onclick = () => api("POST","/api/reveal", JSON.stringify({path:p}), {"Content-Type":"application/json"});
-    const open = document.createElement("button");
-    open.className = "ghost"; open.textContent = "Open";
-    open.onclick = () => window.open("/file/x?t="+T+"&p="+encodeURIComponent(p));
-    div.append(reveal, open);
+    const dl = document.createElement("a");
+    dl.className = "ghost"; dl.textContent = "Download"; dl.style.cssText = "padding:10px 12px;text-decoration:none;color:var(--accent)";
+    dl.href = "/file/x?dl=1&t="+T+"&p="+encodeURIComponent(p);
+    div.append(reveal, dl);
     $("files").append(div);
   });
   $("tipWhat").textContent = j.bundles.length > 1 ? `Drag these ${j.bundles.length} files into ChatGPT, Claude or Gemini.` : "Drag this file into ChatGPT, Claude or Gemini.";

@@ -48,7 +48,7 @@ _PATTERNS = [(key, re.compile(rf"^\s*#*\s*{_NUM}(?:{rx})\s*[:.]?\s*$", re.IGNORE
 _ZH_NUM = r"(?:第[一二三四五六七八九十百\d]+[章節]|[一二三四五六七八九十]+[、．.]|[(（][一二三四五六七八九十\d]+[)）]|\d+(?:\.\d+)*[.、]?)?"
 _ZH_PATTERNS = [(key, re.compile(rf"^{_ZH_NUM}(?:{rx})[:：]?$")) for key, rx in ZH.items()]
 _COMBINED_HYP = re.compile(r"hypothes[ie]s", re.IGNORECASE)
-_HYP_LINE = re.compile(r"^\s*(H\d+[a-z]?|Hypothesis\s+\d+[a-z]?)\s*[:.)]", re.IGNORECASE)
+_HYP_LINE = re.compile(r"^[\s•\-–*·o]*(H\d+[a-z]?|Hypothesis\s+\d+[a-z]?|假設\s*[一二三四五六七八九十\d]+)\s*[:.)：]", re.IGNORECASE)
 
 
 def _depth(text: str) -> int:
@@ -94,7 +94,8 @@ def filter_text(text: str, keep: set[str]) -> tuple[str, str]:
     found: list[tuple[int, str]] = [(i, k) for i, line in enumerate(lines) if (k := _heading(line))]
     # When the paper numbers its chapters, a "2.5 Conclusion" inside a chapter is not a new section.
     if sum(1 for i, _ in found if _depth(lines[i]) == 1) >= 3:
-        allowed = {i for i, _ in found if _depth(lines[i]) <= 1}
+        allowed = {i for i, k in found
+                   if _depth(lines[i]) == 1 or (_depth(lines[i]) == 0 and k in ("abstract", "references", "other"))}
     else:
         allowed = {i for i, _ in found}
     found = [(i, k) for i, k in found if i in allowed]
@@ -110,7 +111,7 @@ def filter_text(text: str, keep: set[str]) -> tuple[str, str]:
 
     current = None
     combined = False
-    kept_any, removed = set(), set()
+    kept_any, removed, hyp_where = set(), set(), set()
     for i, line in enumerate(lines[first:], start=first):
         k = _heading(line) if i in allowed else None
         if k:
@@ -118,6 +119,8 @@ def filter_text(text: str, keep: set[str]) -> tuple[str, str]:
         both = current == "discussion" and k == "discussion" and "conclusion" in line.lower()
         if k:
             combined = both
+        if _HYP_LINE.match(line) and current:
+            hyp_where.add(current)
         if current in keep or (current == "discussion" and combined and "conclusion" in keep):
             out.append(line)
             kept_any.add(current)
@@ -129,10 +132,17 @@ def filter_text(text: str, keep: set[str]) -> tuple[str, str]:
                 out.append("[hypothesis stated in " + SECTIONS.get(current, ("another section",))[0] + "] " + line.strip())
                 kept_any.add("hypotheses")
     missing = keep - kept_any - {"other"}
+    note_extra = ""
+    top_level_hyp = any(k == "hypotheses" for _, k in found)
+    if "hypotheses" in keep and hyp_where and not top_level_hyp:
+        missing.discard("hypotheses")
+        kept_any.add("hypotheses")
+        note_extra = f"; hypotheses are stated inside {label(hyp_where)} (those lines were kept)"
     note = f"kept: {label(kept_any) or 'title only'}"
     if missing:
         note += f"; not found in this paper: {label(missing)}"
     removed.discard(None)
     if removed - kept_any:
         note += f"; removed: {label(removed - kept_any)}"
+    note += note_extra
     return "\n".join(out).strip() + "\n", note

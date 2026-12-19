@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,6 +23,7 @@ class PdfResult:
     parts: list[Path]
     scanned: bool
     note: str = ""
+    figure_pages: list[int] = None      # 1-based pages that hold pictures or charts
 
 
 class UnreadableError(Exception):
@@ -40,12 +42,14 @@ def pdf_to_text(src: Path, dest_stem: Path) -> PdfResult:
             except Exception:
                 raise UnreadableError("password-protected PDF; FitPack cannot open it without the password")
         pages = reader.pages
-        texts = []
-        for page in pages:
+        texts, figures = [], []
+        for n, page in enumerate(pages, 1):
             try:
                 texts.append(page.extract_text() or "")
             except Exception:
                 texts.append("")
+            if _has_figure(page, texts[-1]):
+                figures.append(n)
     except UnreadableError:
         raise
     except (PdfReadError, OSError, ValueError) as exc:
@@ -71,7 +75,30 @@ def pdf_to_text(src: Path, dest_stem: Path) -> PdfResult:
     if scanned:
         note = ("looks scanned (little or no text layer); text recognition (OCR) is planned for a "
                 "later version, so read the original PDF for its content")
-    return PdfResult(pages=count, parts=parts, scanned=scanned, note=note)
+    return PdfResult(pages=count, parts=parts, scanned=scanned, note=note, figure_pages=figures)
+
+
+_FIG_CAPTION = re.compile(r"(?im)^\s*(figure|fig\.|chart|圖)\s*[\d一二三四五六七八九十]+")
+
+
+def _has_figure(page, text: str) -> bool:
+    """A page with a real picture (not a tiny logo) or a figure caption."""
+    try:
+        res = page.get("/Resources") or {}
+        xobj = res.get("/XObject") or {}
+        for ref in xobj.values():
+            obj = ref.get_object()
+            if obj.get("/Subtype") == "/Image" and int(obj.get("/Width", 0)) * int(obj.get("/Height", 0)) > 120_000:
+                return True
+            if obj.get("/Subtype") == "/Form":
+                inner = (obj.get("/Resources") or {}).get("/XObject") or {}
+                for r2 in inner.values():
+                    o2 = r2.get_object()
+                    if o2.get("/Subtype") == "/Image" and int(o2.get("/Width", 0)) * int(o2.get("/Height", 0)) > 120_000:
+                        return True
+    except Exception:
+        pass
+    return bool(_FIG_CAPTION.search(text or ""))
 
 
 def render_pages(src: Path, dest_dir: Path, stem: str, max_pages: int, max_edge: int) -> list[Path]:
@@ -102,6 +129,31 @@ def render_pages(src: Path, dest_dir: Path, stem: str, max_pages: int, max_edge:
     finally:
         pdf.close()
     return paths
+
+
+def render_page_list(src: Path, dest_dir: Path, stem: str, pages: list[int], max_edge: int) -> list[Path]:
+    """Render chosen 1-based pages to JPEG (used for figure pages of text PDFs)."""
+    try:
+        import pypdfium2 as pdfium
+        pdf = pdfium.PdfDocument(str(src))
+    except Exception:
+        return []
+    out = []
+    try:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        for n in pages:
+            if not 1 <= n <= len(pdf):
+                continue
+            page = pdf[n - 1]
+            w, h = page.get_size()
+            image = page.render(scale=max_edge / max(w, h)).to_pil().convert("RGB")
+            path = dest_dir / f"{stem}.fig-p{n:03d}.jpg"
+            image.save(path, "JPEG", quality=85)
+            out.append(path)
+            page.close()
+    finally:
+        pdf.close()
+    return out
 
 
 def _decode(raw: bytes) -> str:

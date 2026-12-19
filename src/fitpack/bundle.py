@@ -83,6 +83,26 @@ def _summary_text(batch) -> str:
     return "\n".join(rows)
 
 
+_PAGE = re.compile(r"^--- page (\d+) of \d+ ---$")
+_PAGE_NO = re.compile(r"^\s*(\d{1,4}|[ivxlcdm]{1,6})\s*$", re.I)
+_SPACED = re.compile(r"(?<!\S)((?:\S ){3,}\S)(?!\S)")
+
+
+def clean_text(text: str) -> str:
+    """Make extracted text lighter for AI: page markers become [p. N], bare page numbers go,
+    and words printed with spaced-out letters (M i s s i o n) are joined back."""
+    out = []
+    for line in text.splitlines():
+        m = _PAGE.match(line.strip())
+        if m:
+            out.append(f"[p. {m.group(1)}]")
+            continue
+        if _PAGE_NO.match(line):
+            continue
+        out.append(_SPACED.sub(lambda mm: mm.group(1).replace(" ", ""), line))
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out))
+
+
 def _text_bundle(batch, text_entries, stem: str, out_dir: Path) -> list[Path]:
     """Everything that already has real text goes into Markdown: small, exact, one file."""
     header = [
@@ -101,7 +121,10 @@ def _text_bundle(batch, text_entries, stem: str, out_dir: Path) -> list[Path]:
         header.append(f"- #{e.number} {e.name.split('/', 1)[-1] if '/' in e.name else e.name}")
     sections = []
     for e in text_entries:
-        body = "\n\n".join(t.read_text(encoding="utf-8") for t in e.outputs if t.suffix == ".txt")
+        body = clean_text("\n\n".join(t.read_text(encoding="utf-8") for t in e.outputs if t.suffix == ".txt"))
+        figs = [o for o in e.outputs if o.suffix == ".jpg"]
+        if figs:
+            body += f"\n\n[{len(figs)} page(s) with figures or tables from this file are in the matching _for_AI.pdf, labelled #{e.number}]"
         sections.append(f"\n\n---\n\n## #{e.number} {Path(e.name).name}\n\n_{e.detail}_\n\n{body.strip()}\n")
     tail = []
     if batch.unreadable:
@@ -130,7 +153,8 @@ def build(batch, out_dir: Path, on_page=None) -> list[Path]:
     stem = re.sub(r"_FitPack(-\d+)?$", "", batch.folder.name)
     usable = [e for e in batch.entries if e.status in ("ok", "partial")]
     pictures = [e for e in usable if any(o.suffix in (".jpg", ".png") for o in e.outputs)]
-    texts = [e for e in usable if e not in pictures and any(o.suffix == ".txt" for o in e.outputs)]
+    # scanned PDFs and photos live in the PDF only; text files (with or without figure pages) go to Markdown
+    texts = [e for e in usable if e.kind not in ("image", "pdf-scan") and any(o.suffix == ".txt" for o in e.outputs)]
 
     paths = []
     if texts:
@@ -147,7 +171,8 @@ def build(batch, out_dir: Path, on_page=None) -> list[Path]:
         pics = [o for o in e.outputs if o.suffix in (".jpg", ".png")]
         for n, pic in enumerate(pics, 1):
             tick(len(pages), total)
-            suffix = f"  p{n}/{len(pics)}" if len(pics) > 1 else ""
+            fig = re.search(r"\.fig-p(\d+)\.jpg$", pic.name)
+            suffix = f"  page {int(fig.group(1))} (figure)" if fig else (f"  p{n}/{len(pics)}" if len(pics) > 1 else "")
             pages.append(labelled(pic, f"#{e.number}  {Path(e.name).name}{suffix}"))
 
     parts, current, size = [], [], 0

@@ -189,7 +189,7 @@ def test_unsupported_types_listed_not_skipped(tmp_path):
     assert len(batch.unreadable) == 4
     for e in batch.unreadable:
         assert e.detail
-        assert (batch.folder / "details" / "originals").exists()
+        assert not (batch.folder / "details" / "originals").exists()   # originals are not copied by default
 
 
 def test_tar_and_big5_text(tmp_path):
@@ -355,3 +355,27 @@ def test_keep_only_some_sections(tmp_path):
     assert "removed: Abstract, Introduction, Method, Results, References" in by_name(batch, "paper.docx").detail
     memo = by_name(batch, "memo.docx")
     assert "kept the whole text" in memo.detail and "Results are good." in md
+
+
+def test_figure_pages_of_text_pdf_are_added(tmp_path):
+    from pypdf import PdfReader, PdfWriter
+    folder = tmp_path / "in"
+    folder.mkdir()
+    text_pdf(tmp_path / "t.pdf", text="Results show a significant effect in the treatment group", pages=2)
+    chart = Image.new("RGB", (900, 600), "white")
+    from PIL import ImageDraw
+    ImageDraw.Draw(chart).rectangle([100, 100, 800, 500], outline="black", width=6)
+    chart.save(tmp_path / "c.pdf", "PDF")
+    w = PdfWriter()
+    for f in ("t.pdf", "c.pdf"):
+        for page in PdfReader(tmp_path / f).pages:
+            w.add_page(page)
+    with open(folder / "paper.pdf", "wb") as fh:
+        w.write(fh)
+    batch = run(folder, tmp_path / "out")
+    e = by_name(batch, "paper.pdf")
+    assert "1 page(s) with figures" in e.detail
+    names = sorted(p.suffix for p in batch.bundles)
+    assert names == [".md", ".pdf"]
+    md = next(p for p in batch.bundles if p.suffix == ".md").read_text(encoding="utf-8")
+    assert "[p. 1]" in md and "--- page" not in md and "matching _for_AI.pdf" in md

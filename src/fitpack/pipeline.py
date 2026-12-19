@@ -25,6 +25,8 @@ class Entry:
     size: int
     status: str = ""          # "ok", "partial", "unreadable", "unpacked"
     paper: bool = False       # looks like a research paper (has section headings)
+    figure_pages: list = field(default_factory=list)   # text PDFs: pages with pictures or charts
+    source_path: Path | None = None
     detail: str = ""
     outputs: list[Path] = field(default_factory=list)
 
@@ -109,7 +111,7 @@ def _new_batch_folder(out_root: Path, source_name: str, now: datetime, variant: 
 
 def process(source: Path, out_root: Path, keep_metadata: bool = False,
             now: datetime | None = None, on_progress=None, name: str | None = None,
-            sections: set[str] | None = None, variant: str = "") -> BatchResult:
+            sections: set[str] | None = None, variant: str = "", keep_originals: bool = False) -> BatchResult:
     source = Path(source)
     now = now or datetime.now()
     display_name = name or source.name
@@ -165,7 +167,10 @@ def process(source: Path, out_root: Path, keep_metadata: bool = False,
                     "\n".join(t.read_text(encoding="utf-8") for t in texts))
                 if sections:
                     _keep_sections(entry, set(sections))
-            _keep_original(entry, path, folder)
+            if entry.status == "ok" and entry.figure_pages:
+                _add_figures(entry, folder)
+            if keep_originals:
+                _keep_original(entry, path, folder)
 
         sheets = images.contact_sheets(
             [(e.number, Path(e.name).name if len(imgs) == 1 else f"{Path(e.name).name} p{i + 1}", p)
@@ -211,6 +216,8 @@ def _convert(entry: Entry, path: Path, folder: Path, keep_metadata: bool) -> Non
                         f"{result.pages} page(s); {result.note}"
             else:
                 entry.status, entry.detail = "ok", f"{result.pages} page(s) of text"
+                entry.figure_pages = result.figure_pages or []
+                entry.source_path = path
         elif entry.kind == "text":
             entry.outputs = documents.text_copy(path, folder / "details" / "text" / base)
             entry.status, entry.detail = "ok", "text"
@@ -249,6 +256,25 @@ def _keep_sections(entry: Entry, keep: set[str]) -> None:
     texts[0].write_text(filtered, encoding="utf-8")
     entry.outputs = [texts[0]] + [o for o in entry.outputs if o.suffix != ".txt"]
     entry.detail = f"{entry.detail}; {note}"
+
+
+_PAGE_MARK = re.compile(r"^--- page (\d+) of \d+ ---$", re.M)
+
+
+def _add_figures(entry: Entry, folder: Path) -> None:
+    """Text PDFs: pages with charts or pictures are added as images, so figures are not lost.
+    Only pages whose text was kept (after choosing sections) are added."""
+    texts = [o for o in entry.outputs if o.suffix == ".txt"]
+    kept = {int(m) for t in texts for m in _PAGE_MARK.findall(t.read_text(encoding="utf-8"))}
+    pages = [p for p in entry.figure_pages if p in kept][: limits.FIGURE_PAGES_MAX]
+    if not pages:
+        return
+    base = f"{entry.number:04d}_{safe_name(Path(entry.name).stem)}"
+    imgs = documents.render_page_list(entry.source_path, folder / "details" / "images", base, pages,
+                                      limits.PDF_RENDER_MAX_EDGE)
+    if imgs:
+        entry.outputs += imgs
+        entry.detail += f"; {len(imgs)} page(s) with figures or tables added as images"
 
 
 def _keep_original(entry: Entry, path: Path, folder: Path) -> None:

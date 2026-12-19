@@ -34,7 +34,7 @@ Real test: a 188 MB zip of 30 scanned engineering drawings became **one 18 MB PD
 
 ## Status
 
-Early prototype (v0.7), Mac and Windows. Feedback very welcome: [2-minute form, no sign-in](https://docs.google.com/forms/d/e/1FAIpQLSfvrWlAzNFaWmaAqGV16Qg2ryDbBwifHG-ImLLgQd0kGqLSVg/viewform), or open an issue.
+Early prototype (v0.8), Mac and Windows. Feedback very welcome: [2-minute form, no sign-in](https://docs.google.com/forms/d/e/1FAIpQLSfvrWlAzNFaWmaAqGV16Qg2ryDbBwifHG-ImLLgQd0kGqLSVg/viewform), or open an issue.
 
 | Input | What FitPack does (v0.5) |
 |---|---|

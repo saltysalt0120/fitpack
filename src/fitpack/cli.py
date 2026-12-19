@@ -27,7 +27,8 @@ def cmd_run(args) -> int:
         print(f"Not found: {source}", file=sys.stderr)
         return 2
     keep = set(args.sections.split(",")) if args.sections else None
-    batch = pipeline.process(source, Path(args.out).expanduser(), keep_metadata=args.keep_metadata, sections=keep)
+    batch = pipeline.process(source, Path(args.out).expanduser(), keep_metadata=args.keep_metadata, sections=keep,
+                             keep_originals=args.keep_originals)
     _report(batch)
     return 0
 
@@ -96,6 +97,7 @@ def main(argv=None) -> int:
     run.add_argument("path")
     run.add_argument("--out", default="fitpack-out", help="output folder (default: ./fitpack-out)")
     run.add_argument("--keep-metadata", action="store_true", help="keep photo metadata such as GPS location")
+    run.add_argument("--keep-originals", action="store_true", help="also keep a copy of every original file")
     run.add_argument("--sections", help="papers: keep only these sections, e.g. abstract,litreview,hypotheses,discussion "
                      "(choices: abstract,intro,litreview,hypotheses,method,results,discussion,conclusion,references)")
     run.set_defaults(func=cmd_run)
