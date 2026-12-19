@@ -373,7 +373,7 @@ PAGE = r"""<!doctype html>
     <div class="row" style="margin-top:16px"><button class="primary" id="retry">Try again</button><button class="ghost fb">Report this problem</button></div>
   </section>
 </div>
-<footer>Runs only on this computer. Nothing is uploaded anywhere. · <a href="#" class="fb" style="color:inherit">Send feedback</a> · <a href="#" id="quit" style="color:inherit">Quit FitPack</a></footer>
+<footer>Runs only on this computer. Nothing is uploaded anywhere. · <a href="https://github.com/saltysalt0120/fitpack/releases/latest" target="_blank" rel="noopener" style="color:inherit" title="Opens the download page in your browser; FitPack itself never goes online">Check for updates (you have v__VERSION__)</a> · <a href="#" class="fb" style="color:inherit">Send feedback</a> · <a href="#" id="quit" style="color:inherit">Quit FitPack</a></footer>
 
 <script>
 const T = "__TOKEN__";
