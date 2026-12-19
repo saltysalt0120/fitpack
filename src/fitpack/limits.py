@@ -14,11 +14,11 @@ SHEET_ROWS = 3
 SHEET_CELL = 520                 # pixels per thumbnail cell
 
 # PDFs
-PDF_PAGES_PER_PART = 50
+PDF_PAGES_PER_PART = 100_000
 PDF_MIN_CHARS_PER_PAGE = 25      # below this the PDF is probably scanned
 
 # Text
-TEXT_MAX_BYTES_PER_PART = 400_000
+TEXT_MAX_BYTES_PER_PART = 50_000_000
 
 # Names of junk files that archives and OSes add; skipped and only counted
 JUNK_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}

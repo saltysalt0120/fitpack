@@ -172,7 +172,7 @@ def process(source: Path, out_root: Path, keep_metadata: bool = False,
              for e in entries if e.kind in ("image", "pdf-scan") and e.status == "ok"
              for imgs in [[o for o in e.outputs if o.suffix == ".jpg" or o.suffix == ".png"]]
              for i, p in enumerate(imgs)],
-            folder / "overview",
+            folder / "details" / "overview",
         )
 
     report("packing", len(entries), "")
@@ -190,13 +190,13 @@ def _convert(entry: Entry, path: Path, folder: Path, keep_metadata: bool) -> Non
             if suffix in images.UNSUPPORTED_IMAGE_SUFFIXES:
                 entry.status, entry.detail = "unreadable", images.UNSUPPORTED_IMAGE_SUFFIXES[suffix]
                 return
-            (w, h), out = images.shrink(path, folder / "images" / f"{base}.jpg", keep_metadata)
+            (w, h), out = images.shrink(path, folder / "details" / "images" / f"{base}.jpg", keep_metadata)
             entry.status, entry.detail, entry.outputs = "ok", f"image {w}×{h}", [out]
         elif entry.kind == "pdf":
-            result = documents.pdf_to_text(path, folder / "text" / base)
+            result = documents.pdf_to_text(path, folder / "details" / "text" / base)
             entry.outputs = result.parts
             if result.scanned:
-                pages = documents.render_pages(path, folder / "images", base,
+                pages = documents.render_pages(path, folder / "details" / "images", base,
                                                limits.PDF_RENDER_MAX_PAGES, limits.PDF_RENDER_MAX_EDGE)
                 if pages:
                     entry.outputs = pages + result.parts
@@ -212,7 +212,7 @@ def _convert(entry: Entry, path: Path, folder: Path, keep_metadata: bool) -> Non
             else:
                 entry.status, entry.detail = "ok", f"{result.pages} page(s) of text"
         elif entry.kind == "text":
-            entry.outputs = documents.text_copy(path, folder / "text" / base)
+            entry.outputs = documents.text_copy(path, folder / "details" / "text" / base)
             entry.status, entry.detail = "ok", "text"
         elif entry.kind == "office":
             try:
@@ -220,7 +220,7 @@ def _convert(entry: Entry, path: Path, folder: Path, keep_metadata: bool) -> Non
             except office.OfficeError as exc:
                 entry.status, entry.detail = "unreadable", str(exc)
                 return
-            stem = folder / "text" / base
+            stem = folder / "details" / "text" / base
             stem.parent.mkdir(parents=True, exist_ok=True)
             src = stem.parent / f"{base}.office.txt"
             src.write_text(text, encoding="utf-8")
@@ -253,9 +253,9 @@ def _keep_sections(entry: Entry, keep: set[str]) -> None:
 
 def _keep_original(entry: Entry, path: Path, folder: Path) -> None:
     parts = [safe_name(p, 80) for p in Path(entry.name).parts]
-    target = folder / "originals" / Path(*parts)
+    target = folder / "details" / "originals" / Path(*parts)
     if len(str(target)) > 240:          # Windows path limit: keep it flat and short
-        target = folder / "originals" / f"{entry.number:04d}_{safe_name(Path(entry.name).name, 60)}"
+        target = folder / "details" / "originals" / f"{entry.number:04d}_{safe_name(Path(entry.name).name, 60)}"
     if target.exists():
         target = target.with_name(f"{entry.number:04d}_{target.name}")
     target.parent.mkdir(parents=True, exist_ok=True)

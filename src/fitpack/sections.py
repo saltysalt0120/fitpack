@@ -19,7 +19,8 @@ SECTIONS = {
     "method": ("Method", r"methods?|methodology|research (design|method(ology)?)|materials and methods|data( and methods?)?"
                r"|data collection|sample( and data)?|measures?|empirical (setting|strategy)"),
     "results": ("Results", r"results?|findings|analys[ie]s( and results)?|empirical results"),
-    "discussion": ("Discussion", r"(general )?discussion|implications|(theoretical|managerial|practical|policy) implications"),
+    "discussion": ("Discussion", r"(general )?discussion( and (conclusions?|implications))?|implications|(theoretical|managerial|practical|policy) implications"
+                   r"|conclusions? and discussion"),
     "conclusion": ("Conclusion", r"conclusions?|concluding remarks|limitations( and future research)?|future research( directions)?"),
     "references": ("References", r"references|bibliography|literature cited|works cited"),
     "other": ("Other", r"acknowledge?ments?|appendix( [a-z0-9]+)?|funding|declaration of competing interests?|author contributions?"
@@ -41,13 +42,24 @@ ZH = {
 
 DEFAULT_PAPER_SECTIONS = {"abstract", "litreview", "hypotheses", "discussion", "conclusion"}
 
-_NUM = r"(?:(?:\d+(?:\.\d+)*|[ivxIVX]+|[A-Z])[.)]?\s+)?"
+_NUM = r"(?:(?:chapter|section|part)\s+[\divxIVX]+\s*[:.\-–]?\s*|(?:\d+(?:\.\d+)*|[ivxIVX]+|[A-Z])[.)]?\s+)?"
 _PATTERNS = [(key, re.compile(rf"^\s*#*\s*{_NUM}(?:{rx})\s*[:.]?\s*$", re.IGNORECASE))
              for key, (_, rx) in SECTIONS.items()]
 _ZH_NUM = r"(?:第[一二三四五六七八九十百\d]+[章節]|[一二三四五六七八九十]+[、．.]|[(（][一二三四五六七八九十\d]+[)）]|\d+(?:\.\d+)*[.、]?)?"
 _ZH_PATTERNS = [(key, re.compile(rf"^{_ZH_NUM}(?:{rx})[:：]?$")) for key, rx in ZH.items()]
 _COMBINED_HYP = re.compile(r"hypothes[ie]s", re.IGNORECASE)
 _HYP_LINE = re.compile(r"^\s*(H\d+[a-z]?|Hypothesis\s+\d+[a-z]?)\s*[:.)]", re.IGNORECASE)
+
+
+def _depth(text: str) -> int:
+    """1 for 'Chapter 2', '2.' or '第二章'; 2+ for '2.5' or '第一節'; 0 when unnumbered."""
+    t = text.strip().lstrip("#").strip()
+    if re.match(r"(?i)(chapter|section|part)\s", t) or re.match(r"第.+章", t):
+        return 1
+    if re.match(r"第.+節", t):
+        return 2
+    m = re.match(r"(\d+(?:\.\d+)*)", t)
+    return m.group(1).count(".") + 1 if m else 0
 
 
 def _heading(line: str) -> str | None:
@@ -80,6 +92,12 @@ def filter_text(text: str, keep: set[str]) -> tuple[str, str]:
     """Return (filtered text, note for the inventory)."""
     lines = text.splitlines()
     found: list[tuple[int, str]] = [(i, k) for i, line in enumerate(lines) if (k := _heading(line))]
+    # When the paper numbers its chapters, a "2.5 Conclusion" inside a chapter is not a new section.
+    if sum(1 for i, _ in found if _depth(lines[i]) == 1) >= 3:
+        allowed = {i for i, _ in found if _depth(lines[i]) <= 1}
+    else:
+        allowed = {i for i, _ in found}
+    found = [(i, k) for i, k in found if i in allowed]
     kinds = {k for _, k in found if k not in ("other", "abstract")}
     if len(kinds) < 3:
         return text, "kept the whole text: no clear paper section headings found"
@@ -91,14 +109,20 @@ def filter_text(text: str, keep: set[str]) -> tuple[str, str]:
     out = ["[Title and authors]", *title_block[:40]] if title_block else []
 
     current = None
+    combined = False
     kept_any, removed = set(), set()
     for i, line in enumerate(lines[first:], start=first):
-        k = _heading(line)
+        k = _heading(line) if i in allowed else None
         if k:
             current = k
-        if current in keep:
+        both = current == "discussion" and k == "discussion" and "conclusion" in line.lower()
+        if k:
+            combined = both
+        if current in keep or (current == "discussion" and combined and "conclusion" in keep):
             out.append(line)
             kept_any.add(current)
+            if current == "discussion" and combined:
+                kept_any.add("conclusion")
         else:
             removed.add(current)
             if "hypotheses" in keep and _HYP_LINE.match(line):

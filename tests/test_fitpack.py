@@ -189,7 +189,7 @@ def test_unsupported_types_listed_not_skipped(tmp_path):
     assert len(batch.unreadable) == 4
     for e in batch.unreadable:
         assert e.detail
-        assert (batch.folder / "originals").exists()
+        assert (batch.folder / "details" / "originals").exists()
 
 
 def test_tar_and_big5_text(tmp_path):
@@ -210,7 +210,7 @@ def test_json_inventory_and_cli(tmp_path, capsys):
     (tmp_path / "in" / "a.jpg").write_bytes(jpeg_bytes())
     assert main(["run", str(tmp_path / "in"), "--out", str(tmp_path / "out")]) == 0
     folder = next((tmp_path / "out").iterdir())
-    data = json.loads((folder / "inventory.json").read_text(encoding="utf-8"))
+    data = json.loads((folder / "details" / "inventory.json").read_text(encoding="utf-8"))
     assert data["external_content"] is True and data["files"][0]["status"] == "ok"
     assert "ready to read: 1" in capsys.readouterr().out
 

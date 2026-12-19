@@ -54,10 +54,8 @@ def write(batch, now: datetime) -> None:
         lines += ["", "**Give the AI this:** " + ", ".join(f"`{rel(p)}`" for p in batch.bundles)
                   + " — everything below in one place, readable by any AI chat."]
     lines += ["", "## How to read this folder", "",
-              "- `overview/` — numbered grids of all images",
-              "- `images/` — each image, shrunk and with hidden metadata (GPS, camera) removed; scanned PDF pages are here too",
-              "- `text/` — text pulled from PDFs and text files, split into parts if long",
-              "- `originals/` — untouched copies of every file",
+              "- `*_for_AI.md` / `*_for_AI.pdf` — the files to give your AI",
+              "- `details/` — working files: overview grids, each image, text per file, untouched originals",
               "", "## Files", "",
               "| # | File | Type | Size | Result | Output |",
               "|---|------|------|------|--------|--------|"]
@@ -87,4 +85,4 @@ def write(batch, now: datetime) -> None:
             for e in batch.entries
         ],
     }
-    (folder / "inventory.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    (folder / "details" / "inventory.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
