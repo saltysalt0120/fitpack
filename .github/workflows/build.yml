@@ -56,4 +56,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: gh release create "$GITHUB_REF_NAME" dist/FitPack.exe --title "FitPack $GITHUB_REF_NAME" --notes "Windows: download FitPack.exe and double-click it. No Python needed. If Windows SmartScreen warns you, click More info, then Run anyway." || gh release upload "$GITHUB_REF_NAME" dist/FitPack.exe --clobber
+        run: |
+          NOTES="Windows: download FitPack.exe and double-click it. No Python needed. If Windows SmartScreen warns you, click More info, then Run anyway."
+          gh release create "$GITHUB_REF_NAME" dist/FitPack.exe --title "FitPack $GITHUB_REF_NAME" --notes "$NOTES" || gh release upload "$GITHUB_REF_NAME" dist/FitPack.exe --clobber
