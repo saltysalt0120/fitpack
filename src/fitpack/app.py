@@ -227,7 +227,7 @@ def _stop_old(port: int, token: str) -> None:
                                      headers={"X-FitPack-Token": token})
         urllib.request.urlopen(req, timeout=2).read()
     except Exception:
-        pass
+        return                          # too old to be asked to quit
     for _ in range(20):
         if not _existing(port):
             return
@@ -252,6 +252,10 @@ def main(argv=None) -> int:
     running = _running_version(args.port)
     if running and running != __version__ and not args.serve:
         _stop_old(args.port, token)    # replace an older version that is still running
+        # Very old versions have no way to be asked to quit: run beside them on the next free port.
+        while _running_version(args.port) not in (None, __version__):
+            args.port += 1
+        url = f"http://127.0.0.1:{args.port}/?t={token}"
     if _existing(args.port):           # already running: just bring the window up
         if not args.no_browser:
             webbrowser.open(url)
