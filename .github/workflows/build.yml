@@ -58,9 +58,45 @@ jobs:
         shell: bash
         run: |
           VERSION="v$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
-          NOTES="Windows: download FitPack.exe and double-click it. No Python needed. If Windows SmartScreen warns you, click More info, then Run anyway."
+          NOTES="Windows: download FitPack.exe and double-click it. If SmartScreen warns you, click More info, then Run anyway. Mac (Apple silicon): download FitPack-mac.zip, unzip, drag FitPack to Applications and open it. The first time, macOS blocks it: open System Settings, Privacy and Security, scroll down and click Open Anyway. No Python needed on either."
           if gh release view "$VERSION" >/dev/null 2>&1; then
             gh release upload "$VERSION" dist/FitPack.exe --clobber
           else
             gh release create "$VERSION" dist/FitPack.exe --target "$GITHUB_SHA" --title "FitPack $VERSION" --notes "$NOTES"
           fi
+
+  mac-app:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install . pyinstaller
+      - name: Build FitPack.app
+        run: pyinstaller --windowed --noconfirm --name FitPack --osx-bundle-identifier io.github.saltysalt0120.fitpack --collect-all pypdfium2 --collect-data docx --collect-data pptx packaging/fitpack_app.py
+      - name: Smoke test (launch the app, check the server answers, then quit it)
+        run: |
+          dist/FitPack.app/Contents/MacOS/FitPack --no-browser --port 8799
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -s http://127.0.0.1:8799/ping | grep -q fitpack; then ok=1; break; fi
+            sleep 2
+          done
+          [ "$ok" = 1 ] || { echo "FitPack.app did not start"; exit 1; }
+          curl -s -X POST -H "X-FitPack-Token: $(cat ~/.fitpack/app-token)" http://127.0.0.1:8799/api/quit
+      - name: Zip the app
+        run: ditto -c -k --keepParent dist/FitPack.app dist/FitPack-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FitPack-mac
+          path: dist/FitPack-mac.zip
+      - name: Add to release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="v$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          for i in $(seq 1 30); do gh release view "$VERSION" >/dev/null 2>&1 && break; sleep 20; done
+          gh release upload "$VERSION" dist/FitPack-mac.zip --clobber

@@ -170,6 +170,10 @@ class Handler(BaseHTTPRequestHandler):
                 job["state"] = "working"
             threading.Thread(target=_run_job, args=(job_id, self.server.out_root), daemon=True).start()
             return self._json({"ok": True})
+        if path == "/api/quit":
+            self._json({"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
         if path == "/api/reveal":
             target = Path(body.get("path", ""))
             if self._inside_out(target) and target.exists():
@@ -191,6 +195,7 @@ def main(argv=None) -> int:
     parser.add_argument("--out", default=str(Path.home() / "FitPack Output"))
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     STATE_DIR.mkdir(exist_ok=True)
@@ -203,6 +208,20 @@ def main(argv=None) -> int:
     if _existing(args.port):           # already running: just bring the window up
         if not args.no_browser:
             webbrowser.open(url)
+        return 0
+
+    # A Mac .app is only started once by the system, so a second double-click would do
+    # nothing. Instead the app starts the server in the background and quits at once:
+    # every double-click then runs this launcher again and simply opens the window.
+    if getattr(sys, "frozen", False) and sys.platform == "darwin" and not args.serve:
+        subprocess.Popen([sys.executable, "--serve", "--port", str(args.port), "--out", args.out]
+                         + (["--no-browser"] if args.no_browser else []),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(60):
+            if _existing(args.port):
+                break
+            time.sleep(0.25)
         return 0
 
     out_root = Path(args.out).expanduser()
@@ -291,7 +310,7 @@ PAGE = r"""<!doctype html>
     <div class="row" style="margin-top:16px"><button class="primary" id="retry">Try again</button></div>
   </section>
 </div>
-<footer>Runs only on this computer. Nothing is uploaded anywhere.</footer>
+<footer>Runs only on this computer. Nothing is uploaded anywhere. · <a href="#" id="quit" style="color:inherit">Quit FitPack</a></footer>
 
 <script>
 const T = "__TOKEN__";
@@ -405,6 +424,7 @@ document.addEventListener("drop", async e => { if (!$("start").classList.contain
 drop.onclick = () => $("pick").click();
 drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") $("pick").click(); };
 $("pick").onchange = () => pack([...$("pick").files].map(f => ({file:f, path:f.name})));
+$("quit").onclick = async e => { e.preventDefault(); await api("POST","/api/quit"); document.body.innerHTML = "<p style='margin:80px auto;color:gray'>FitPack has stopped. You can close this tab.</p>"; };
 $("again").onclick = $("retry").onclick = () => { $("pick").value = ""; $("barFill").style.width = "0"; show("start"); };
 </script>
 </body></html>

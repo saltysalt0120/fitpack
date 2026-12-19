@@ -34,7 +34,7 @@ Real test: a 188 MB zip of 30 scanned engineering drawings became **one 18 MB PD
 
 ## Status
 
-Early prototype (v0.4), Mac and Windows. Feedback very welcome: open an issue and tell me what you dropped in and what came out.
+Early prototype (v0.5), Mac and Windows. Feedback very welcome: open an issue and tell me what you dropped in and what came out.
 
 | Input | v0.2 |
 |---|---|
@@ -55,7 +55,12 @@ Early prototype (v0.4), Mac and Windows. Feedback very welcome: open an issue an
 Download **FitPack.exe** from the [latest release](https://github.com/saltysalt0120/fitpack/releases/latest) and double-click it. No Python needed.
 If Windows SmartScreen warns you (the app is not code-signed yet), click **More info → Run anyway**.
 
-### Mac
+### Mac (Apple silicon)
+
+Download **FitPack-mac.zip** from the [latest release](https://github.com/saltysalt0120/fitpack/releases/latest), unzip it, drag **FitPack** into Applications and open it.
+The app is not notarized by Apple yet, so the first time macOS blocks it: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. After that it opens normally.
+
+### From source (any platform)
 
 Needs Python 3.10+.
 
