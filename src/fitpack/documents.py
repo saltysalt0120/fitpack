@@ -13,7 +13,7 @@ from . import limits
 
 TEXT_SUFFIXES = {".txt", ".md", ".csv", ".tsv", ".json", ".xml", ".html", ".htm",
                  ".log", ".yaml", ".yml", ".ini", ".rtf"}
-OFFICE_SUFFIXES = {".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".odt", ".ods", ".odp"}
+OFFICE_SUFFIXES = {".docx", ".doc", ".xlsx", ".xlsm", ".xls", ".pptx", ".ppt", ".odt", ".ods", ".odp"}
 
 
 @dataclass

@@ -255,3 +255,47 @@ def test_windows_safe_names():
     assert pipeline.safe_name("nul.txt") == "_nul.txt"
     assert pipeline.safe_name("a:b*c?.pdf") == "a_b_c_.pdf"
     assert not pipeline.safe_name("trailing. ").endswith((".", " "))
+
+
+def test_office_files(tmp_path):
+    import docx, openpyxl
+    from pptx import Presentation
+    from pptx.util import Inches
+    folder = tmp_path / "in"
+    folder.mkdir()
+    d = docx.Document()
+    d.add_heading("管線更換報價", level=1)
+    d.add_paragraph("請於週五前回覆。")
+    t = d.add_table(rows=2, cols=2)
+    t.cell(0, 0).text, t.cell(0, 1).text = "品項", "數量"
+    t.cell(1, 0).text, t.cell(1, 1).text = "DN600 鋼管", "12"
+    d.save(folder / "quote.docx")
+    wb = openpyxl.Workbook()
+    wb.active.title = "Parts"
+    wb.active.append(["Item", "Qty"])
+    wb.active.append(["Clamp", 4])
+    wb.create_sheet("Notes").append(["checked"])
+    wb.save(folder / "parts.xlsx")
+    prs = Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[1])
+    s.shapes.title.text = "Repair plan"
+    s.placeholders[1].text = "Phase 1: inspect"
+    s.notes_slide.notes_text_frame.text = "mention budget"
+    prs.save(folder / "plan.pptx")
+    (folder / "old.doc").write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 100)
+    (folder / "locked.docx").write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 100)
+
+    batch = run(folder, tmp_path / "out")
+    q = by_name(batch, "quote.docx")
+    text = q.outputs[0].read_text(encoding="utf-8")
+    assert q.status == "ok" and "管線更換報價" in text and "DN600 鋼管" in text and "| 品項 | 數量 |" in text
+    x = by_name(batch, "parts.xlsx")
+    xt = x.outputs[0].read_text(encoding="utf-8")
+    assert "Sheet: Parts" in xt and "Clamp" in xt and "Sheet: Notes" in xt
+    p = by_name(batch, "plan.pptx")
+    pt = p.outputs[0].read_text(encoding="utf-8")
+    assert "Repair plan" in pt and "Speaker notes: mention budget" in pt
+    assert "save as .docx" in by_name(batch, "old.doc").detail
+    assert "password" in by_name(batch, "locked.docx").detail
+    from pypdf import PdfReader
+    assert len(PdfReader(batch.bundles[0]).pages) >= 4    # list + 3 text pages

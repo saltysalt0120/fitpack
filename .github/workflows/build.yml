@@ -34,7 +34,7 @@ jobs:
           python-version: "3.12"
       - run: pip install . pyinstaller
       - name: Build FitPack.exe
-        run: pyinstaller --onefile --noconsole --name FitPack --collect-all pypdfium2 packaging/fitpack_app.py
+        run: pyinstaller --onefile --noconsole --name FitPack --collect-all pypdfium2 --collect-data docx --collect-data pptx packaging/fitpack_app.py
       - name: Smoke test (start the app, check it answers)
         shell: pwsh
         run: |

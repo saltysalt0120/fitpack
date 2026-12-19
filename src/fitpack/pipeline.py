@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import UnidentifiedImageError
 
-from . import archives, bundle, documents, images, inventory, limits
+from . import archives, bundle, documents, images, inventory, limits, office
 
 VIDEO_AUDIO_SUFFIXES = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".wmv",
                         ".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg"}
@@ -207,8 +207,18 @@ def _convert(entry: Entry, path: Path, folder: Path, keep_metadata: bool) -> Non
             entry.outputs = documents.text_copy(path, folder / "text" / base)
             entry.status, entry.detail = "ok", "text"
         elif entry.kind == "office":
-            entry.status, entry.detail = "unreadable", \
-                "Word/Excel/PowerPoint conversion is planned for a later version; the original is kept"
+            try:
+                text, note = office.to_text(path, entry.name)
+            except office.OfficeError as exc:
+                entry.status, entry.detail = "unreadable", str(exc)
+                return
+            stem = folder / "text" / base
+            stem.parent.mkdir(parents=True, exist_ok=True)
+            src = stem.parent / f"{base}.office.txt"
+            src.write_text(text, encoding="utf-8")
+            entry.outputs = documents.text_copy(src, stem)
+            src.unlink()
+            entry.status, entry.detail = ("ok" if text.strip() else "partial"), note + ("" if text.strip() else "; no text found")
         elif entry.kind == "media":
             entry.status, entry.detail = "unreadable", \
                 "video and audio are planned for a later version; the original is kept"

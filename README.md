@@ -34,7 +34,7 @@ Real test: a 188 MB zip of 30 scanned engineering drawings became **one 18 MB PD
 
 ## Status
 
-Early prototype (v0.3), Mac and Windows. Feedback very welcome: open an issue and tell me what you dropped in and what came out.
+Early prototype (v0.4), Mac and Windows. Feedback very welcome: open an issue and tell me what you dropped in and what came out.
 
 | Input | v0.2 |
 |---|---|
@@ -43,8 +43,10 @@ Early prototype (v0.3), Mac and Windows. Feedback very welcome: open an issue an
 | PDF with text | ✅ text per page |
 | Scanned PDF (no text layer) | ✅ each page rendered as an image, contrast boosted |
 | TXT, CSV, MD, JSON… | ✅ |
+| Word, Excel, PowerPoint (.docx, .xlsx, .pptx) | ✅ text, tables, every sheet, every slide + speaker notes (embedded pictures not yet) |
+| Old .doc / .xls / .ppt | ❌ listed as not read, with "save as .docx" advice |
 | Video, audio | ❌ listed as not read (key frames planned next) |
-| Word, Excel, PowerPoint, HEIC, RAR, CAD | ❌ listed as not read, with the reason |
+| HEIC, RAR, CAD | ❌ listed as not read, with the reason |
 
 ## Install
 
@@ -81,7 +83,7 @@ fitpack watch ~/FitPack/inbox             # process anything dropped into a fold
 ## Roadmap
 
 - Key frames from video
-- Word / Excel / PowerPoint
+- Pictures inside Word / PowerPoint files
 - OCR for scanned text
 - Let AI assistants call FitPack directly (MCP), so an email attachment gets unpacked without you lifting a finger
 
