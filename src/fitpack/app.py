@@ -300,7 +300,7 @@ PAGE = r"""<!doctype html>
     <div id="files"></div>
     <div class="tip">👉 <b>Drag this file into ChatGPT, Claude or Gemini.</b> Everything inside is numbered, so you can ask things like “which drawing shows the pipe supports?”</div>
     <div id="bad"></div>
-    <div class="muted" style="margin-top:14px;font-size:13px">Did the AI understand it? Anything confusing? <a href="#" class="fb">Tell me in 1 minute</a> — your files are never sent.</div>
+    <div class="muted" style="margin-top:14px;font-size:13px">Did the AI understand it? Anything confusing? <a href="#" class="fb">Tell me in 2 minutes</a> (no sign-in) — your files are never sent.</div>
     <img id="sheet" class="sheet hidden" alt="Overview of the images">
     <div class="row" style="margin-top:18px"><button class="ghost" id="again">Pack something else</button></div>
   </section>
@@ -318,12 +318,7 @@ const T = "__TOKEN__";
 const VERSION = "__VERSION__";
 let lastJob = null;
 function feedback(){
-  const os = navigator.userAgent.includes("Mac") ? "Mac" : navigator.userAgent.includes("Windows") ? "Windows" : "Other";
-  let ctx = `FitPack ${VERSION} on ${os}`;
-  if (lastJob && lastJob.total !== undefined) ctx += `\nLast pack: ${lastJob.readable} of ${lastJob.total} files readable`;
-  if (lastJob && lastJob.error) ctx += `\nError shown: ${lastJob.error}`;
-  const body = `**What happened, or what would make FitPack better?**\n\n\n**What kind of files did you drop in?** (e.g. a zip of scanned drawings, 30 photos, an Excel sheet — please don't attach private files)\n\n\n---\n${ctx}`;
-  window.open("https://github.com/saltysalt0120/fitpack/issues/new?labels=feedback&title=" + encodeURIComponent("Feedback: ") + "&body=" + encodeURIComponent(body));
+  window.open("https://docs.google.com/forms/d/e/1FAIpQLSfvrWlAzNFaWmaAqGV16Qg2ryDbBwifHG-ImLLgQd0kGqLSVg/viewform");
 }
 const $ = id => document.getElementById(id);
 const show = id => ["start","work","done","fail"].forEach(s => $(s).classList.toggle("hidden", s !== id));
