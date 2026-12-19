@@ -245,9 +245,12 @@ def test_single_pdf_bundle(tmp_path):
             zf.writestr(f"圖-{i}.jpg", jpeg_bytes(color=(i * 20, 50, 50)))
         zf.writestr("說明.txt", "這是說明文字")
     batch = run(z, tmp_path / "out")
-    assert len(batch.bundles) == 1 and batch.bundles[0].name == "pack_for_AI.pdf"
-    pages = len(PdfReader(batch.bundles[0]).pages)
-    assert pages == 1 + 2 + 12 + 1       # list, 2 overviews, 12 images, 1 text page
+    names = sorted(p.name for p in batch.bundles)
+    assert names == ["pack_for_AI.md", "pack_for_AI.pdf"]
+    pdf = next(p for p in batch.bundles if p.suffix == ".pdf")
+    assert len(PdfReader(pdf).pages) == 1 + 2 + 12       # list, 2 overviews, 12 images
+    md = next(p for p in batch.bundles if p.suffix == ".md").read_text(encoding="utf-8")
+    assert "這是說明文字" in md and "External content" in md
 
 
 def test_windows_safe_names():
@@ -297,5 +300,17 @@ def test_office_files(tmp_path):
     assert "Repair plan" in pt and "Speaker notes: mention budget" in pt
     assert "save as .docx" in by_name(batch, "old.doc").detail
     assert "password" in by_name(batch, "locked.docx").detail
-    from pypdf import PdfReader
-    assert len(PdfReader(batch.bundles[0]).pages) >= 4    # list + 3 text pages
+    assert [p.suffix for p in batch.bundles] == [".md"]   # text only: one Markdown file, no PDF
+    md = batch.bundles[0].read_text(encoding="utf-8")
+    assert "DN600 鋼管" in md and "Speaker notes: mention budget" in md and "Could NOT be read" in md
+
+
+def test_many_text_pdfs_fit_in_one_file(tmp_path):
+    folder = tmp_path / "papers"
+    folder.mkdir()
+    for i in range(29):
+        text_pdf(folder / f"paper_{i:02d}.pdf", text="Results show a significant effect in the treatment group", pages=20)
+    batch = run(folder, tmp_path / "out")
+    assert [p.suffix for p in batch.bundles] == [".md"]
+    md = batch.bundles[0].read_text(encoding="utf-8")
+    assert md.count("## #") == 29 and batch.bundles[0].stat().st_size < 2_000_000

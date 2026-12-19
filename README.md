@@ -4,7 +4,7 @@
 
 AI chats choke on real-world attachments: zips they won't open, more than 20 files, 200 MB of scans, photos with no text layer. Then they hand the work back to you: *"please unzip it and upload the files one by one."*
 
-FitPack does that work first. Drop in a zip, a folder or a pile of files, and you get back **one PDF** to drag into ChatGPT, Claude or Gemini:
+FitPack does that work first. Drop in a zip, a folder or a pile of files, and you get back **one or two files** to drag into ChatGPT, Claude or Gemini: a Markdown file with all the text, and a PDF with the images and scanned pages.
 
 - a numbered list of everything inside, **including what could not be read and why**, so the AI doesn't guess
 - overview sheets: 9 thumbnails per page, each labelled `#n filename`, so you (or the AI) can find the right one fast
@@ -34,7 +34,7 @@ Real test: a 188 MB zip of 30 scanned engineering drawings became **one 18 MB PD
 
 ## Status
 
-Early prototype (v0.5), Mac and Windows. Feedback very welcome: [2-minute form, no sign-in](https://docs.google.com/forms/d/e/1FAIpQLSfvrWlAzNFaWmaAqGV16Qg2ryDbBwifHG-ImLLgQd0kGqLSVg/viewform), or open an issue.
+Early prototype (v0.6), Mac and Windows. Feedback very welcome: [2-minute form, no sign-in](https://docs.google.com/forms/d/e/1FAIpQLSfvrWlAzNFaWmaAqGV16Qg2ryDbBwifHG-ImLLgQd0kGqLSVg/viewform), or open an issue.
 
 | Input | What FitPack does (v0.5) |
 |---|---|

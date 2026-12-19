@@ -59,6 +59,7 @@ def _run_job(job_id: str, out_root: Path) -> None:
                 total=len([e for e in batch.entries if e.status != "unpacked"]),
                 sheet=str(batch.sheets[0]) if batch.sheets else None,
                 size=sum(Path(p).stat().st_size for p in batch.bundles),
+                sizes=[Path(p).stat().st_size for p in batch.bundles],
             )
     except Exception as exc:  # show the error in the window instead of dying
         with LOCK:
@@ -112,7 +113,7 @@ class Handler(BaseHTTPRequestHandler):
             path = Path(urllib.parse.unquote(query.get("p", [""])[0]))
             if not self._inside_out(path) or not path.is_file():
                 return self._send(404, b"")
-            ctype = "application/pdf" if path.suffix == ".pdf" else "image/jpeg"
+            ctype = {".pdf": "application/pdf", ".md": "text/plain; charset=utf-8"}.get(path.suffix, "image/jpeg")
             return self._send(200, path.read_bytes(), ctype)
         return self._send(404, b"")
 
@@ -298,7 +299,7 @@ PAGE = r"""<!doctype html>
     <h2 id="doneTitle">Ready</h2>
     <div class="muted" id="doneSummary"></div>
     <div id="files"></div>
-    <div class="tip">👉 <b>Drag this file into ChatGPT, Claude or Gemini.</b> Everything inside is numbered, so you can ask things like “which drawing shows the pipe supports?”</div>
+    <div class="tip">👉 <b id="tipWhat">Drag this file into ChatGPT, Claude or Gemini.</b> Everything inside is numbered, so you can ask things like “which drawing shows the pipe supports?”</div>
     <div id="bad"></div>
     <div class="muted" style="margin-top:14px;font-size:13px">Did the AI understand it? Anything confusing? <a href="#" class="fb">Tell me in 2 minutes</a> (no sign-in) — your files are never sent.</div>
     <img id="sheet" class="sheet hidden" alt="Overview of the images">
@@ -351,7 +352,10 @@ async function collect(dt){
 
 async function pack(items){
   if (!items.length) return;
-  const label = items.length === 1 ? items[0].path : (items[0].path.split("/")[0] || "Dropped files");
+  const tops = new Set(items.map(x => x.path.split("/")[0]));
+  const label = items.length === 1 ? items[0].path
+              : tops.size === 1 && items[0].path.includes("/") ? [...tops][0]
+              : `${items.length} files`;
   show("work");
   $("workTitle").textContent = "Copying files…";
   const total = items.reduce((a, x) => a + x.file.size, 0);
@@ -390,13 +394,14 @@ function done(j){
   const bad = j.unreadable.length;
   $("doneTitle").textContent = bad ? "Ready, with a few gaps" : "Ready";
   $("doneTitle").className = bad ? "warn" : "good";
-  $("doneSummary").textContent = `${j.readable} of ${j.total} files can be read by AI` + (j.bundles.length > 1 ? ` · split into ${j.bundles.length} files to stay under upload limits` : "");
+  $("doneSummary").textContent = `${j.readable} of ${j.total} files can be read by AI` + (j.bundles.some(b => /_part\d+of\d+\./.test(b)) ? " · large, so split into parts to stay under upload limits" : "");
   $("files").innerHTML = "";
-  for (const p of j.bundles){
-    const name = p.split("/").pop();
+  j.bundles.forEach((p, i) => {
+    const name = p.split(/[\\/]/).pop();
+    const ext = name.split(".").pop().toUpperCase();
     const div = document.createElement("div");
     div.className = "file";
-    div.innerHTML = `<div class="pdf">PDF</div><div style="flex:1;min-width:0"><div class="name"></div><div class="muted">${mb(j.size / j.bundles.length)}</div></div>`;
+    div.innerHTML = `<div class="pdf" style="background:${ext === "MD" ? "#2b6cb0" : "#e5484d"}">${ext}</div><div style="flex:1;min-width:0"><div class="name"></div><div class="muted">${mb((j.sizes || [])[i] || 0)} · ${ext === "MD" ? "all the text" : "images and scans"}</div></div>`;
     div.querySelector(".name").textContent = name;
     const reveal = document.createElement("button");
     reveal.className = "primary"; reveal.textContent = navigator.platform.startsWith("Win") ? "Show in folder" : "Show in Finder";
@@ -406,7 +411,8 @@ function done(j){
     open.onclick = () => window.open("/file/x?t="+T+"&p="+encodeURIComponent(p));
     div.append(reveal, open);
     $("files").append(div);
-  }
+  });
+  $("tipWhat").textContent = j.bundles.length > 1 ? `Drag these ${j.bundles.length} files into ChatGPT, Claude or Gemini.` : "Drag this file into ChatGPT, Claude or Gemini.";
   $("bad").innerHTML = "";
   if (bad){
     const box = document.createElement("div");
