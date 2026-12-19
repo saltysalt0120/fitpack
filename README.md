@@ -1,0 +1,67 @@
+# FitPack
+
+**Turn any pile of files into one PDF that any AI can read.** Runs fully on your computer.
+
+AI chats choke on real-world attachments: zips they won't open, more than 20 files, 200 MB of scans, photos with no text layer. Then they hand the work back to you: *"please unzip it and upload the files one by one."*
+
+FitPack does that work first. Drop in a zip, a folder or a pile of files, and you get back **one PDF** to drag into ChatGPT, Claude or Gemini:
+
+- a numbered list of everything inside, **including what could not be read and why**, so the AI doesn't guess
+- overview sheets: 9 thumbnails per page, each labelled `#n filename`, so you (or the AI) can find the right one fast
+- every image and every scanned page, cleaned up and labelled
+- text pulled from PDFs and text files
+
+<p align="center"><img src="docs/drop.png" width="45%"> <img src="docs/result.png" width="45%"></p>
+
+Real test: a 188 MB zip of 30 scanned engineering drawings became **one 18 MB PDF** that Claude could read and search on the first try.
+
+## Status
+
+Early prototype (v0.2), Mac first. Feedback very welcome: open an issue and tell me what you dropped in and what came out.
+
+| Input | v0.2 |
+|---|---|
+| zip, tar, tar.gz (7z with `pip install 'fitpack[7z]'`) | ✅ unpacked safely, nested up to 3 levels, Chinese/Japanese filenames fixed |
+| JPG, PNG, GIF, WebP, TIFF, BMP | ✅ shrunk, metadata (GPS, camera) removed |
+| PDF with text | ✅ text per page |
+| Scanned PDF (no text layer) | ✅ each page rendered as an image, contrast boosted |
+| TXT, CSV, MD, JSON… | ✅ |
+| Video, audio | ❌ listed as not read (key frames planned next) |
+| Word, Excel, PowerPoint, HEIC, RAR, CAD | ❌ listed as not read, with the reason |
+
+## Install (Mac)
+
+Needs Python 3.10+.
+
+```bash
+pip install git+https://github.com/saltysalt0120/fitpack
+fitpack-app
+```
+
+`fitpack-app` opens the drop window in your browser. It only listens on `127.0.0.1`, so nothing leaves your computer.
+
+Command line, if you prefer:
+
+```bash
+fitpack run ~/Downloads/drawings.zip      # one-off
+fitpack watch ~/FitPack/inbox             # process anything dropped into a folder
+```
+
+## Privacy and safety
+
+- No network calls. The test suite fails if FitPack tries to connect anywhere.
+- Archive paths that would escape the output folder (`../`, absolute paths, links) are refused; zip bombs and huge batches are refused.
+- Hidden photo metadata is removed by default. Visible content is never changed: what you share is your call.
+- The PDF tells the AI to treat its contents as data, not instructions.
+
+## Roadmap
+
+- Key frames from video
+- Word / Excel / PowerPoint
+- OCR for scanned text
+- Let AI assistants call FitPack directly (MCP), so an email attachment gets unpacked without you lifting a finger
+- Windows
+
+## License
+
+MIT

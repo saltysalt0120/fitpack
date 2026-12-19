@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fitpack"
+version = "0.2.0"
+description = "Turn any pile of files into something every AI can read. Runs fully on your machine."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "pillow>=10.0",
+    "pypdf>=4.0",
+    "watchdog>=4.0",
+    "pypdfium2>=4.0",
+]
+
+[project.optional-dependencies]
+7z = ["py7zr>=0.21"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+fitpack = "fitpack.cli:main"
+fitpack-app = "fitpack.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

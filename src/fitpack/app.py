@@ -1,0 +1,413 @@
+"""FitPack app: a small window in the browser, served only to this computer.
+
+Drop a zip, a folder or some files; get back one PDF any AI can read.
+Run with:  python -m fitpack.app [--out FOLDER] [--port 8765] [--no-browser]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import __version__, pipeline
+
+STATE_DIR = Path.home() / ".fitpack"
+JOBS: dict[str, dict] = {}
+LOCK = threading.Lock()
+
+
+def _safe_rel(rel: str) -> Path | None:
+    parts = [p for p in rel.replace("\\", "/").split("/") if p not in ("", ".")]
+    if not parts or any(p == ".." for p in parts):
+        return None
+    return Path(*parts)
+
+
+def _run_job(job_id: str, out_root: Path) -> None:
+    job = JOBS[job_id]
+    upload: Path = job["upload"]
+    try:
+        items = [p for p in upload.iterdir()]
+        source = items[0] if len(items) == 1 else upload
+        name = items[0].name if len(items) == 1 else job["label"]
+
+        def progress(stage, done, current):
+            with LOCK:
+                job.update(stage=stage, done=done, current=current)
+
+        batch = pipeline.process(source, out_root, on_progress=progress, name=name)
+        with LOCK:
+            job.update(
+                state="done",
+                folder=str(batch.folder),
+                bundles=[str(p) for p in batch.bundles],
+                readable=len(batch.readable),
+                unreadable=[{"name": e.name.split("/", 1)[-1], "why": e.detail} for e in batch.unreadable],
+                total=len([e for e in batch.entries if e.status != "unpacked"]),
+                sheet=str(batch.sheets[0]) if batch.sheets else None,
+                size=sum(Path(p).stat().st_size for p in batch.bundles),
+            )
+    except Exception as exc:  # show the error in the window instead of dying
+        with LOCK:
+            job.update(state="error", error=f"{type(exc).__name__}: {exc}")
+    finally:
+        shutil.rmtree(upload, ignore_errors=True)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "FitPack"
+
+    def log_message(self, *args):  # keep the terminal quiet
+        pass
+
+    # -- helpers
+    def _ok_token(self) -> bool:
+        return self.headers.get("X-FitPack-Token") == self.server.token
+
+    def _send(self, code: int, body: bytes, ctype: str = "application/json") -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, data, code: int = 200) -> None:
+        self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8"))
+
+    # -- routes
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        query = urllib.parse.parse_qs(url.query)
+        if url.path == "/ping":
+            return self._json({"app": "fitpack", "version": __version__})
+        if url.path == "/":
+            if query.get("t", [""])[0] != self.server.token:
+                return self._send(403, b"Open FitPack from its app icon.", "text/plain")
+            return self._send(200, PAGE.replace("__TOKEN__", self.server.token).encode("utf-8"),
+                              "text/html; charset=utf-8")
+        if url.path.startswith("/api/job/"):
+            if query.get("t", [""])[0] != self.server.token:
+                return self._send(403, b"")
+            job_id = url.path.rsplit("/", 1)[-1]
+            with LOCK:
+                job = {k: v for k, v in JOBS.get(job_id, {}).items() if k != "upload"}
+            return self._json(job or {"state": "missing"})
+        if url.path.startswith("/file/"):
+            if query.get("t", [""])[0] != self.server.token:
+                return self._send(403, b"")
+            path = Path(urllib.parse.unquote(query.get("p", [""])[0]))
+            if not self._inside_out(path) or not path.is_file():
+                return self._send(404, b"")
+            ctype = "application/pdf" if path.suffix == ".pdf" else "image/jpeg"
+            return self._send(200, path.read_bytes(), ctype)
+        return self._send(404, b"")
+
+    def _inside_out(self, path: Path) -> bool:
+        try:
+            path.resolve().relative_to(self.server.out_root.resolve())
+            return True
+        except ValueError:
+            return False
+
+    def do_PUT(self):
+        # /api/upload/<job>/<relative path>  — one file per request, raw body
+        if not self._ok_token():
+            return self._send(403, b"")
+        parts = urllib.parse.unquote(urllib.parse.urlparse(self.path).path).split("/", 4)
+        if len(parts) < 5 or parts[2] != "upload":
+            return self._send(404, b"")
+        job_id, rel = parts[3], _safe_rel(parts[4])
+        with LOCK:
+            job = JOBS.get(job_id)
+        if job is None or rel is None or job["state"] != "uploading":
+            return self._send(400, b"")
+        target = job["upload"] / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        remaining = int(self.headers.get("Content-Length", "0"))
+        with open(target, "wb") as fh:
+            while remaining > 0:
+                chunk = self.rfile.read(min(1 << 20, remaining))
+                if not chunk:
+                    break
+                fh.write(chunk)
+                remaining -= len(chunk)
+        return self._json({"ok": True})
+
+    def do_POST(self):
+        if not self._ok_token():
+            return self._send(403, b"")
+        path = urllib.parse.urlparse(self.path).path
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        body = json.loads(self.rfile.read(length) or b"{}") if length else {}
+        if path == "/api/new":
+            job_id = secrets.token_hex(6)
+            label = str(body.get("label") or "Dropped files")[:80]
+            with LOCK:
+                JOBS[job_id] = {"state": "uploading", "label": label,
+                                "upload": Path(tempfile.mkdtemp(prefix="fitpack-up-")),
+                                "stage": "uploading", "done": 0, "current": ""}
+            return self._json({"id": job_id})
+        if path.startswith("/api/start/"):
+            job_id = path.rsplit("/", 1)[-1]
+            with LOCK:
+                job = JOBS.get(job_id)
+                if not job or job["state"] != "uploading":
+                    return self._send(400, b"")
+                job["state"] = "working"
+            threading.Thread(target=_run_job, args=(job_id, self.server.out_root), daemon=True).start()
+            return self._json({"ok": True})
+        if path == "/api/reveal":
+            target = Path(body.get("path", ""))
+            if self._inside_out(target) and target.exists() and sys.platform == "darwin":
+                subprocess.run(["open", "-R", str(target)], check=False)
+            return self._json({"ok": True})
+        return self._send(404, b"")
+
+
+def _existing(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/ping", timeout=1) as r:
+            return json.loads(r.read()).get("app") == "fitpack"
+    except Exception:
+        return False
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="fitpack-app")
+    parser.add_argument("--out", default=str(Path.home() / "FitPack Output"))
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args(argv)
+
+    STATE_DIR.mkdir(exist_ok=True)
+    token_file = STATE_DIR / "app-token"
+    if not token_file.exists():
+        token_file.write_text(secrets.token_urlsafe(16))
+    token = token_file.read_text().strip()
+    url = f"http://127.0.0.1:{args.port}/?t={token}"
+
+    if _existing(args.port):           # already running: just bring the window up
+        if not args.no_browser:
+            webbrowser.open(url)
+        return 0
+
+    out_root = Path(args.out).expanduser()
+    out_root.mkdir(parents=True, exist_ok=True)
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)   # this computer only
+    server.token, server.out_root = token, out_root
+    print(f"FitPack is running: {url}")
+    if not args.no_browser:
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+PAGE = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FitPack</title>
+<style>
+  :root{--ink:#1d1d1f;--sub:#6e6e73;--line:#d2d2d7;--bg:#f5f5f7;--card:#fff;--accent:#0a66ff;--good:#1a7f37;--warn:#b25000}
+  @media (prefers-color-scheme:dark){:root{--ink:#f5f5f7;--sub:#a1a1a6;--line:#3a3a3c;--bg:#1c1c1e;--card:#2c2c2e;--accent:#4c8dff;--good:#4cc36b;--warn:#ff9f43}}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);
+       min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:48px 20px}
+  header{width:100%;max-width:620px;display:flex;align-items:baseline;gap:10px;margin-bottom:20px}
+  h1{font-size:22px;margin:0;letter-spacing:-.01em}
+  header span{color:var(--sub)}
+  .card{width:100%;max-width:620px;background:var(--card);border-radius:18px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:28px}
+  #drop{border:2px dashed var(--line);border-radius:14px;padding:56px 20px;text-align:center;cursor:pointer;transition:.15s}
+  #drop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+  #drop .big{font-size:19px;font-weight:600;margin:10px 0 4px}
+  #drop .small{color:var(--sub)}
+  .icon{font-size:40px}
+  button{font:inherit;border:0;border-radius:10px;padding:10px 16px;cursor:pointer}
+  .primary{background:var(--accent);color:#fff;font-weight:600}
+  .ghost{background:transparent;color:var(--accent)}
+  .bar{height:8px;background:var(--line);border-radius:8px;overflow:hidden;margin:18px 0 8px}
+  .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+  .muted{color:var(--sub)}
+  .hidden{display:none}
+  .result h2{margin:0 0 4px;font-size:20px}
+  .file{display:flex;align-items:center;gap:14px;border:1px solid var(--line);border-radius:12px;padding:14px;margin:18px 0}
+  .file .pdf{width:44px;height:54px;border-radius:6px;background:#e5484d;color:#fff;font-weight:700;font-size:12px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;flex:none}
+  .file .name{font-weight:600;word-break:break-all}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  .tip{background:var(--bg);border-radius:10px;padding:12px 14px;margin-top:16px}
+  img.sheet{width:100%;border-radius:10px;border:1px solid var(--line);margin-top:16px}
+  .warn{color:var(--warn)} .good{color:var(--good)}
+  ul{padding-left:18px;margin:8px 0}
+  footer{color:var(--sub);font-size:13px;margin-top:18px;max-width:620px;text-align:center}
+</style></head>
+<body>
+<header><h1>FitPack</h1><span>Make any pile of files readable by AI</span></header>
+
+<div class="card">
+  <section id="start">
+    <div id="drop" tabindex="0">
+      <div class="icon">📦</div>
+      <div class="big">Drop a zip, a folder, or files here</div>
+      <div class="small">or click to choose files</div>
+    </div>
+    <input id="pick" type="file" multiple class="hidden">
+  </section>
+
+  <section id="work" class="hidden">
+    <div class="big" id="workTitle" style="font-weight:600;font-size:18px">Working…</div>
+    <div class="bar"><i id="barFill"></i></div>
+    <div class="muted" id="workDetail">&nbsp;</div>
+  </section>
+
+  <section id="done" class="hidden result">
+    <h2 id="doneTitle">Ready</h2>
+    <div class="muted" id="doneSummary"></div>
+    <div id="files"></div>
+    <div class="tip">👉 <b>Drag this file into ChatGPT, Claude or Gemini.</b> Everything inside is numbered, so you can ask things like “which drawing shows the pipe supports?”</div>
+    <div id="bad"></div>
+    <img id="sheet" class="sheet hidden" alt="Overview of the images">
+    <div class="row" style="margin-top:18px"><button class="ghost" id="again">Pack something else</button></div>
+  </section>
+
+  <section id="fail" class="hidden">
+    <h2 class="warn" style="margin-top:0">Something went wrong</h2>
+    <div class="muted" id="failMsg"></div>
+    <div class="row" style="margin-top:16px"><button class="primary" id="retry">Try again</button></div>
+  </section>
+</div>
+<footer>Runs only on this computer. Nothing is uploaded anywhere.</footer>
+
+<script>
+const T = "__TOKEN__";
+const $ = id => document.getElementById(id);
+const show = id => ["start","work","done","fail"].forEach(s => $(s).classList.toggle("hidden", s !== id));
+const api = (method, path, body, headers={}) =>
+  fetch(path, {method, body, headers: {"X-FitPack-Token": T, ...headers}});
+
+function mb(n){ return n > 1e6 ? (n/1e6).toFixed(1)+" MB" : Math.max(1,Math.round(n/1e3))+" KB"; }
+
+async function readEntry(entry, prefix, out){
+  if (entry.isFile){
+    const f = await new Promise((res, rej) => entry.file(res, rej));
+    out.push({file:f, path: prefix + f.name});
+  } else if (entry.isDirectory){
+    const reader = entry.createReader();
+    let batch;
+    do {
+      batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+      for (const e of batch) await readEntry(e, prefix + entry.name + "/", out);
+    } while (batch.length);
+  }
+}
+
+async function collect(dt){
+  const out = [];
+  const entries = [...dt.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length){ for (const e of entries) await readEntry(e, "", out); }
+  else { for (const f of dt.files) out.push({file:f, path:f.name}); }
+  return out.filter(x => !x.path.split("/").some(p => p === ".DS_Store" || p === "__MACOSX"));
+}
+
+async function pack(items){
+  if (!items.length) return;
+  const label = items.length === 1 ? items[0].path : (items[0].path.split("/")[0] || "Dropped files");
+  show("work");
+  $("workTitle").textContent = "Copying files…";
+  const total = items.reduce((a, x) => a + x.file.size, 0);
+  let sent = 0;
+  try{
+    const {id} = await (await api("POST","/api/new", JSON.stringify({label}), {"Content-Type":"application/json"})).json();
+    for (const x of items){
+      $("workDetail").textContent = x.path;
+      const r = await api("PUT", "/api/upload/"+id+"/"+x.path.split("/").map(encodeURIComponent).join("/"), x.file);
+      if (!r.ok) throw new Error("Could not copy " + x.path);
+      sent += x.file.size;
+      $("barFill").style.width = (total ? 40*sent/total : 40) + "%";
+    }
+    await api("POST","/api/start/"+id);
+    poll(id);
+  }catch(e){ fail(e.message); }
+}
+
+async function poll(id){
+  const j = await (await fetch("/api/job/"+id+"?t="+T)).json();
+  if (j.state === "working"){
+    $("workTitle").textContent = j.stage === "packing" ? "Building one file for your AI…" : "Making each file readable…";
+    $("workDetail").textContent = j.current ? `${j.done} done · ${j.current}` : "";
+    const w = j.stage === "packing" ? 90 : Math.min(85, 40 + j.done * 1.5);
+    $("barFill").style.width = w + "%";
+    return setTimeout(() => poll(id), 500);
+  }
+  if (j.state === "error") return fail(j.error);
+  $("barFill").style.width = "100%";
+  done(j);
+}
+
+function done(j){
+  show("done");
+  const bad = j.unreadable.length;
+  $("doneTitle").textContent = bad ? "Ready, with a few gaps" : "Ready";
+  $("doneTitle").className = bad ? "warn" : "good";
+  $("doneSummary").textContent = `${j.readable} of ${j.total} files can be read by AI` + (j.bundles.length > 1 ? ` · split into ${j.bundles.length} files to stay under upload limits` : "");
+  $("files").innerHTML = "";
+  for (const p of j.bundles){
+    const name = p.split("/").pop();
+    const div = document.createElement("div");
+    div.className = "file";
+    div.innerHTML = `<div class="pdf">PDF</div><div style="flex:1;min-width:0"><div class="name"></div><div class="muted">${mb(j.size / j.bundles.length)}</div></div>`;
+    div.querySelector(".name").textContent = name;
+    const reveal = document.createElement("button");
+    reveal.className = "primary"; reveal.textContent = "Show in Finder";
+    reveal.onclick = () => api("POST","/api/reveal", JSON.stringify({path:p}), {"Content-Type":"application/json"});
+    const open = document.createElement("button");
+    open.className = "ghost"; open.textContent = "Open";
+    open.onclick = () => window.open("/file/x?t="+T+"&p="+encodeURIComponent(p));
+    div.append(reveal, open);
+    $("files").append(div);
+  }
+  $("bad").innerHTML = "";
+  if (bad){
+    const box = document.createElement("div");
+    box.style.marginTop = "16px";
+    box.innerHTML = `<b class="warn">Could not read ${bad} file${bad>1?"s":""}</b> — the AI will be told these are missing, so it won't guess:<ul></ul>`;
+    for (const u of j.unreadable.slice(0, 8)){
+      const li = document.createElement("li"); li.textContent = `${u.name.split("/").pop()} — ${u.why}`; box.querySelector("ul").append(li);
+    }
+    if (bad > 8){ const li = document.createElement("li"); li.textContent = `…and ${bad-8} more`; box.querySelector("ul").append(li); }
+    $("bad").append(box);
+  }
+  if (j.sheet){ $("sheet").src = "/file/x?t="+T+"&p="+encodeURIComponent(j.sheet); $("sheet").classList.remove("hidden"); }
+  else $("sheet").classList.add("hidden");
+}
+
+function fail(msg){ show("fail"); $("failMsg").textContent = msg; }
+
+const drop = $("drop");
+["dragenter","dragover"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); if (ev === "drop" || e.target === document.documentElement) drop.classList.remove("over"); }));
+document.addEventListener("drop", async e => { if (!$("start").classList.contains("hidden")) pack(await collect(e.dataTransfer)); });
+drop.onclick = () => $("pick").click();
+drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") $("pick").click(); };
+$("pick").onchange = () => pack([...$("pick").files].map(f => ({file:f, path:f.name})));
+$("again").onclick = $("retry").onclick = () => { $("pick").value = ""; $("barFill").style.width = "0"; show("start"); };
+</script>
+</body></html>
+"""
+
+if __name__ == "__main__":
+    sys.exit(main())
